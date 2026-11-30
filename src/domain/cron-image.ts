@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { DURABLE_RUN_ATTACHMENT_MAX_BYTES } from './durable-run.js';
 
-export const CRON_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const CRON_IMAGE_MAX_BYTES = DURABLE_RUN_ATTACHMENT_MAX_BYTES;
 export const CRON_IMAGE_MAX_COUNT = 3;
+export const CRON_IMAGE_DELIVERY_WINDOW_MS = 24 * 60 * 60 * 1_000;
 export const cronImageNameSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}\.(?:png|jpe?g)$/i);
 export const cronImageReferenceSchema = z.strictObject({
   name: cronImageNameSchema,

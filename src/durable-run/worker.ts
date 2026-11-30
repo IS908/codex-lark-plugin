@@ -269,13 +269,16 @@ export class DurableRunWorker {
       );
       if (!claim) return;
       if (this.stopping) {
-        await this.options.repository.commitDelivery(claim, {
-          status: 'retry',
-          errorCode: 'durable_run_delivery_shutdown_before_send',
-          errorSummary: 'Worker shutdown started before delivery; the claim was released.',
-          retryAt: claimedAt,
-          resetAttemptCount: true,
-        }, claimedAt);
+        const result: DurableRunDeliveryResult = claim.recoveredFromExpiredLease
+          ? await this.recoverInterruptedDelivery(claim)
+          : {
+              status: 'retry',
+              errorCode: 'durable_run_delivery_shutdown_before_send',
+              errorSummary: 'Worker shutdown started before delivery; the claim was released.',
+              retryAt: claimedAt,
+              resetAttemptCount: true,
+            };
+        await this.options.repository.commitDelivery(claim, result, this.nowIso());
         return;
       }
       this.startDelivery(claim);

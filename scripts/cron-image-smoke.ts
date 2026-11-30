@@ -33,7 +33,7 @@ try {
   appConfig.codexExecSandbox = 'workspace-write';
   appConfig.managedWorkspaceConfigPath = path.join(root, 'no-managed-storage.json');
   for (const mode of ['success', 'invalid_path', 'invalid_name', 'invalid_bytes', 'upload_failed', 'send_failed',
-    'no_receipt', 'report_failed', 'interrupted_send'] as const) {
+    'no_receipt', 'report_failed', 'interrupted_send', 'expired', 'send_retry_exhausted'] as const) {
     const databasePath = path.join(root, `${mode}.sqlite`);
     const invalid = ['invalid_path', 'invalid_name', 'invalid_bytes'].includes(mode);
     let repository = await SqliteDurableRunRepository.open({ databasePath });
@@ -62,7 +62,7 @@ try {
           return { text: 'Text report' };
         },
       });
-      const workload = new CronPromptWorkload({ executor });
+      const workload = new CronPromptWorkload({ executor, now: () => new Date(now) });
       await repository.create({
         runId: `cron_${mode}`, workloadKind: 'cron_prompt', idempotencyKey: `run_${mode}`,
         inputVersion: 1, input: { schemaVersion: 1, job }, stateVersion: 1,
@@ -105,6 +105,7 @@ try {
           sent.push(request);
           if (!request.rawMessage && mode === 'report_failed') return { isError: true, statusText: 'report rejected', sentCount: 0 };
           if (request.rawMessage && mode === 'send_failed') return { isError: true, statusText: 'rejected', sentCount: 0 };
+          if (request.rawMessage && mode === 'send_retry_exhausted') throw Object.assign(new Error('rate limited'), { status: 429 });
           if (request.rawMessage && mode === 'no_receipt') return { statusText: 'no receipt', sentCount: 1 };
           if (mode === 'success') return sendFeishuReply({
             client: {} as any,
@@ -124,8 +125,10 @@ try {
         },
       });
       const outcomes = new Map();
-      for (let i = 0; i < 5; i++) {
-        clock = new Date(Date.parse(now) + i * 2000).toISOString();
+      for (let i = 0; i < 6; i++) {
+        const lag = mode === 'expired' ? 25 * 60 * 60_000 : 0;
+        const interval = mode === 'send_retry_exhausted' ? 5 * 60_000 : 2000;
+        clock = new Date(Date.parse(now) + lag + i * interval).toISOString();
         const lease = new Date(Date.parse(clock) + 1500).toISOString();
         const pending = await repository.claimDelivery(['cron_prompt'], 'sender', clock, lease);
         if (!pending) continue;
@@ -159,14 +162,17 @@ try {
         assert.match(sent[0].text, /registration failed/i);
         continue;
       }
-      if (mode === 'report_failed' || mode === 'interrupted_send') {
+      if (mode === 'report_failed' || mode === 'interrupted_send' || mode === 'expired') {
         assert.equal(uploadCount, 0);
         assert.equal(sent.length, 1);
-        assert.equal(outcomes.get('cron_image')?.errorCode,
-          mode === 'report_failed' ? 'cron_image_report_unconfirmed' : 'cron_delivery_interrupted_unknown');
+        const expected = {
+          report_failed: 'cron_image_report_unconfirmed', interrupted_send: 'cron_delivery_interrupted_unknown',
+          expired: 'cron_image_delivery_expired',
+        };
+        assert.equal(outcomes.get('cron_image')?.errorCode, expected[mode]);
         continue;
       }
-      assert.equal(uploadCount, 1);
+      assert.equal(uploadCount, mode === 'send_retry_exhausted' ? 3 : 1);
       assert.equal(imageSendStarted, mode !== 'upload_failed');
       if (mode !== 'upload_failed') {
         assert.equal(sent[1]?.chat_id, job.targetChatId);
@@ -184,6 +190,7 @@ try {
       }
       if (mode === 'upload_failed') assert.equal(outcome.errorCode, 'cron_image_upload_failed');
       if (mode === 'send_failed') assert.equal(outcome.errorCode, 'cron_delivery_rejected');
+      if (mode === 'send_retry_exhausted') assert.equal(outcome.errorCode, 'cron_image_send_retry_exhausted');
     } finally {
       repository.close();
     }

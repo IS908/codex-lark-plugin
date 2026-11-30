@@ -20,7 +20,7 @@ import {
   sanitizeDiagnosticText,
 } from '../cronjob-diagnostics.js';
 import type { JobFile } from '../job-contracts.js';
-import { hasCronImageSignature } from '../domain/cron-image.js';
+import { CRON_IMAGE_DELIVERY_WINDOW_MS, hasCronImageSignature } from '../domain/cron-image.js';
 import {
   CRON_RUN_STATE_VERSION,
   completedCronStatePreflight,
@@ -144,6 +144,7 @@ export class CronPromptWorkload implements DurableRunWorkload<CronRunInput, Cron
       ...(normalized.images ? { images: normalized.images.map((image) => image.reference) } : {}),
     };
     const failed = normalized.runStatus === 'failed';
+    const imagesExpireAt = new Date((this.options.now?.() ?? new Date()).getTime() + CRON_IMAGE_DELIVERY_WINDOW_MS).toISOString();
     return {
       status: failed ? 'failed' : 'completed',
       stateVersion: CRON_RUN_STATE_VERSION,
@@ -179,7 +180,7 @@ export class CronPromptWorkload implements DurableRunWorkload<CronRunInput, Cron
           idempotencyKey: `cron:${claim.run.runId}:image:${index}`, route: claim.run.route,
           payload: {
             schemaVersion: 1, jobId: claim.run.input.job.id, jobCreatedAt: claim.run.input.job.createdAt,
-            jobRevision: claim.run.input.job.revision, index, image: image.reference,
+            jobRevision: claim.run.input.job.revision, index, image: image.reference, expiresAt: imagesExpireAt,
           } satisfies CronImagePayload,
           attachment: image.content,
         })),

@@ -44,6 +44,7 @@ export interface CronDeliveryOptions {
 }
 
 const MAX_RETRY_DELAY_MS = 5 * 60_000;
+const MAX_IMAGE_ATTEMPTS = 3;
 const AMBIGUOUS_SOCKET_ERROR_CODES = new Set([
   'ECONNRESET',
   'ECONNABORTED',
@@ -173,6 +174,9 @@ async function deliverCronImage(
       || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
       throw new Error('Mismatched Cron image identity.');
     }
+    if (Date.parse(now) >= Date.parse(payload.expiresAt)) return {
+      status: 'failed', errorCode: 'cron_image_delivery_expired', errorSummary: 'The Cron image delivery window expired.',
+    };
     const run = await images.repository.get(claim.runId);
     if (!run || run.workloadKind !== 'cron_prompt' || run.status !== 'completed' || !isDeepStrictEqual(run.route, claim.route)) {
       throw new Error('Cron image Run is unavailable.');
@@ -187,7 +191,7 @@ async function deliverCronImage(
     if (!report || !isDeepStrictEqual(report.route, claim.route)) throw new Error('Missing original report.');
     if (report.status === 'pending' || report.status === 'sending') return {
       status: 'retry', errorCode: 'cron_image_report_pending', errorSummary: 'Waiting for the original Cron report receipt.',
-      retryAt: new Date(Date.parse(now) + 1000).toISOString(), resetAttemptCount: true,
+      retryAt: new Date(Math.min(Date.parse(payload.expiresAt), Date.parse(now) + 5000)).toISOString(), resetAttemptCount: true,
     };
     if (report.status !== 'sent' || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
       status: 'failed', errorCode: 'cron_image_report_unconfirmed', errorSummary: 'The original report was not confirmed sent.',
@@ -212,7 +216,7 @@ async function deliverCronImage(
     if (!response?.trim()) throw new Error('Lark returned no image key.');
     key = response;
   } catch (error) {
-    if (claim.attemptCount < 3 && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
+    if (claim.attemptCount < MAX_IMAGE_ATTEMPTS && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
       return {
         status: 'retry', errorCode: 'cron_image_upload_retry', errorSummary: 'Image upload failed before any message was sent.',
         retryAt: new Date(Date.parse(now) + retryDelayMs(claim.attemptCount)).toISOString(),
@@ -235,7 +239,10 @@ async function deliverCronImage(
     await recordMessageOriginsSafely(options.originRecorder, response, claim, route, now);
     return result;
   } catch (error) {
-    return classifyDeliveryError(error, claim, now);
+    const result = classifyDeliveryError(error, claim, now);
+    return result.status === 'retry' && claim.attemptCount >= MAX_IMAGE_ATTEMPTS
+      ? { status: 'failed', errorCode: 'cron_image_send_retry_exhausted', errorSummary: result.errorSummary }
+      : result;
   }
 }
 

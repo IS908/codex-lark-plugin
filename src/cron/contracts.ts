@@ -131,6 +131,7 @@ export type CronArtifactPayload = z.infer<typeof cronArtifactPayloadSchema>;
 export const cronImagePayloadSchema = cronArtifactPayloadSchema.omit({ artifact: true }).extend({
   index: z.number().int().min(0).max(CRON_IMAGE_MAX_COUNT - 1),
   image: cronImageReferenceSchema,
+  expiresAt: z.iso.datetime(),
 });
 export type CronImagePayload = z.infer<typeof cronImagePayloadSchema>;
 

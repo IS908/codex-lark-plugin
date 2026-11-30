@@ -76,7 +76,7 @@ The plugin connects to Feishu via the Lark SDK WebSocket client, receives messag
 ### Scheduled Jobs (CronJob)
 
 - **Two job types**: `message` commits fixed content without Codex execution; `prompt` runs a generation-only `codex exec` turn. Both commit output to the durable outbox before Feishu delivery.
-- For a report with charts, ask for PNG or JPEG images in the `prompt` job. A writable Cron run can register up to three images (5 MiB each) without managed workspace storage. Images are sent as native Feishu replies in the confirmed report's thread. The text report does not confirm image delivery; the outbox tracks each image receipt separately. Read-only runs do not expose image registration.
+- For a report with charts, ask for PNG or JPEG images in the `prompt` job. A writable Cron run can register up to three images (5 MiB each) without managed workspace storage. Images are sent as native Feishu replies in the confirmed report's thread. The text report does not confirm image delivery; the outbox tracks each image receipt separately. Images not delivered within 24 hours expire. Read-only runs do not expose image registration.
 - Prompt job failures include structured run diagnostics: run metadata, observable stage timings, diagnostic-only progress, and redacted `codex exec` stdout/stderr tails when available
 - Standard cron expressions + simplified aliases (`every 30m`, `daily at 09:00`, `weekdays at 17:00`)
 - Create and manage jobs through Feishu chat or the `$lark:jobs` skill

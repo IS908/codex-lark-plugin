@@ -107,6 +107,7 @@ try {
       'durable_interrupts',
       'durable_operation_receipts',
       'durable_outbox',
+      'durable_outbox_attachments',
       'durable_runs',
     ]);
     const legacyBaseTables = database.prepare(`

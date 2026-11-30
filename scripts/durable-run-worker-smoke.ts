@@ -1303,44 +1303,52 @@ assert.deepEqual(markerRaceWorkload.executeCalls, []);
 assert.deepEqual(markerRaceRepository.releasedClaims, ['run_marker-race']);
 assert.deepEqual(markerRaceRepository.transitions, []);
 
-const deliveryRaceRepository = createRepositoryHarness();
-deliveryRaceRepository.deliveryClaim = createDeliveryClaim('async_task', 'delivery-race');
-const originalClaimDelivery = deliveryRaceRepository.repository.claimDelivery.bind(
-  deliveryRaceRepository.repository,
-);
-let releaseDelayedDelivery: (() => void) | undefined;
-let delayedDeliveryEntered = false;
-deliveryRaceRepository.repository.claimDelivery = async (...args) => {
-  delayedDeliveryEntered = true;
-  await new Promise<void>((resolve) => { releaseDelayedDelivery = resolve; });
-  return originalClaimDelivery(...args);
-};
-const deliveryRaceCalls: string[] = [];
-const deliveryRaceWorker = new DurableRunWorker({
-  repository: deliveryRaceRepository.repository,
-  workloads: [createWorkloadHarness('async_task').workload],
-  delivery: {
-    async deliver(claim) {
-      deliveryRaceCalls.push(claim.outboxId);
-      return { status: 'sent', messageId: 'om_delivery_race' };
+for (const recoveredFromExpiredLease of [false, true]) {
+  const deliveryRaceRepository = createRepositoryHarness();
+  deliveryRaceRepository.deliveryClaim = {
+    ...createDeliveryClaim('async_task', 'delivery-race'), recoveredFromExpiredLease,
+  };
+  const originalClaimDelivery = deliveryRaceRepository.repository.claimDelivery.bind(
+    deliveryRaceRepository.repository,
+  );
+  let releaseDelayedDelivery: (() => void) | undefined;
+  let delayedDeliveryEntered = false;
+  deliveryRaceRepository.repository.claimDelivery = async (...args) => {
+    delayedDeliveryEntered = true;
+    await new Promise<void>((resolve) => { releaseDelayedDelivery = resolve; });
+    return originalClaimDelivery(...args);
+  };
+  const deliveryRaceCalls: string[] = [];
+  const deliveryRaceWorker = new DurableRunWorker({
+    repository: deliveryRaceRepository.repository,
+    workloads: [createWorkloadHarness('async_task').workload],
+    delivery: {
+      async deliver(claim) {
+        deliveryRaceCalls.push(claim.outboxId);
+        return { status: 'sent', messageId: 'om_delivery_race' };
+      },
     },
-  },
-  clock,
-  maxConcurrencyByWorkload: { async_task: 1 },
-});
-const deliveryRacingTick = deliveryRaceWorker.tick();
-await waitFor(() => delayedDeliveryEntered, 'delayed delivery claim entry');
-const deliveryRacingStop = deliveryRaceWorker.stop();
-releaseDelayedDelivery?.();
-await Promise.all([deliveryRacingTick, deliveryRacingStop]);
-assert.deepEqual(deliveryRaceCalls, []);
-assert.deepEqual(deliveryRaceRepository.deliveryResults, [{
-  status: 'retry',
-  errorCode: 'durable_run_delivery_shutdown_before_send',
-  errorSummary: 'Worker shutdown started before delivery; the claim was released.',
-  retryAt: '2026-07-19T00:00:00.000Z',
-  resetAttemptCount: true,
-}]);
+    clock,
+    maxConcurrencyByWorkload: { async_task: 1 },
+  });
+  const deliveryRacingTick = deliveryRaceWorker.tick();
+  await waitFor(() => delayedDeliveryEntered, 'delayed delivery claim entry');
+  const deliveryRacingStop = deliveryRaceWorker.stop();
+  releaseDelayedDelivery?.();
+  await Promise.all([deliveryRacingTick, deliveryRacingStop]);
+  assert.deepEqual(deliveryRaceCalls, []);
+  assert.deepEqual(deliveryRaceRepository.deliveryResults, [recoveredFromExpiredLease ? {
+    status: 'unknown',
+    errorCode: 'durable_run_delivery_interrupted_unknown',
+    errorSummary: 'Delivery was interrupted after sending may have started; it was not replayed.',
+  } : {
+    status: 'retry',
+    errorCode: 'durable_run_delivery_shutdown_before_send',
+    errorSummary: 'Worker shutdown started before delivery; the claim was released.',
+    retryAt: '2026-07-19T00:00:00.000Z',
+    resetAttemptCount: true,
+  }]);
+}
 
 // A successful slow delivery must retain its ownership fence by renewing the worker lease.
 const slowDeliveryRepository = createRepositoryHarness();

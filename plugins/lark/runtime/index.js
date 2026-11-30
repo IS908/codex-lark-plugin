@@ -47298,9 +47298,343 @@ import { randomUUID as randomUUID5 } from "node:crypto";
 import fs20 from "node:fs/promises";
 import path22 from "node:path";
 
+// src/domain/durable-run.ts
+var DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES = 256 * 1024;
+var DURABLE_RUN_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+var DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH = 64;
+var DURABLE_RUN_DELIVERY_MAX_COUNT = 16;
+var DURABLE_RUN_ERROR_CODE_MAX_CHARS = 128;
+var DURABLE_RUN_ERROR_SUMMARY_MAX_CHARS = 4e3;
+var DURABLE_RUN_DELIVERY_KIND_MAX_CHARS = 128;
+var DURABLE_RUN_DELIVERY_IDEMPOTENCY_KEY_MAX_CHARS = 512;
+var DURABLE_RUN_FAILURE_HINT_MAX_COUNT = 8;
+var DURABLE_RUN_FAILURE_HINT_MAX_CHARS = 500;
+var DURABLE_RUN_FAILURE_STEP_MAX_CHARS = 80;
+var DURABLE_RUN_FAILURE_DIAGNOSTIC_MAX_CHARS = 1e3;
+var DURABLE_RUN_FAILURE_FINGERPRINT_MAX_CHARS = 128;
+var FAILURE_CATEGORIES = /* @__PURE__ */ new Set([
+  "invalid_invocation",
+  "transient",
+  "authentication_required",
+  "permission_required",
+  "capability_unavailable",
+  "terminal",
+  "unknown"
+]);
+var RETRY_SAFETY_VALUES = /* @__PURE__ */ new Set(["safe", "unsafe", "unknown"]);
+var OPERATION_RISKS = /* @__PURE__ */ new Set([
+  "pure",
+  "read_only",
+  "idempotent_write",
+  "external_side_effect",
+  "unknown"
+]);
+var TERMINAL_STATUSES2 = /* @__PURE__ */ new Set([
+  "completed",
+  "partial",
+  "blocked",
+  "failed",
+  "cancelled"
+]);
+var ALLOWED_TRANSITIONS = {
+  queued: /* @__PURE__ */ new Set(["running", "cancelled"]),
+  running: /* @__PURE__ */ new Set([
+    "waiting_retry",
+    "waiting_user",
+    "recovering",
+    "completed",
+    "partial",
+    "blocked",
+    "failed",
+    "cancel_requested",
+    "cancelled"
+  ]),
+  waiting_retry: /* @__PURE__ */ new Set(["running", "cancelled"]),
+  waiting_user: /* @__PURE__ */ new Set(["queued", "cancelled"]),
+  recovering: /* @__PURE__ */ new Set([
+    "running",
+    "waiting_retry",
+    "waiting_user",
+    "blocked",
+    "failed",
+    "cancelled"
+  ]),
+  completed: /* @__PURE__ */ new Set(),
+  partial: /* @__PURE__ */ new Set(),
+  blocked: /* @__PURE__ */ new Set(),
+  failed: /* @__PURE__ */ new Set(),
+  cancel_requested: /* @__PURE__ */ new Set(["completed", "partial", "blocked", "failed", "cancelled"]),
+  cancelled: /* @__PURE__ */ new Set()
+};
+function isDurableRunTerminal(status) {
+  return TERMINAL_STATUSES2.has(status);
+}
+function assertDurableRunTransition(currentStatus, transition) {
+  if (!ALLOWED_TRANSITIONS[currentStatus].has(transition.status)) {
+    throw new Error(`Invalid durable run transition: ${currentStatus} -> ${transition.status}`);
+  }
+  if (!Number.isSafeInteger(transition.stateVersion) || transition.stateVersion < 1) {
+    throw new Error("Durable run transition stateVersion must be a positive integer.");
+  }
+  if ((transition.status === "waiting_retry" || transition.status === "recovering") && !transition.nextRunAt?.trim()) {
+    throw new Error(`Durable run transition nextRunAt is required for ${transition.status}.`);
+  }
+  if (transition.nextRunAt !== void 0) {
+    assertCanonicalIsoTimestamp(transition.nextRunAt, "Durable run transition nextRunAt");
+  }
+  if (transition.errorCode !== void 0) {
+    assertBoundedRequiredString(
+      transition.errorCode,
+      "Durable run transition errorCode",
+      DURABLE_RUN_ERROR_CODE_MAX_CHARS
+    );
+  }
+  if (transition.errorSummary !== void 0) {
+    assertBoundedRequiredString(
+      transition.errorSummary,
+      "Durable run transition errorSummary",
+      DURABLE_RUN_ERROR_SUMMARY_MAX_CHARS
+    );
+  }
+  if (transition.failure !== void 0) assertDurableRunFailure(transition.failure);
+  serializeDurableRunJson(transition.state, "state");
+  assertDurableRunDeliveryRequests(transition.deliveries, "transition");
+}
+function assertDurableRunDeliveryRequests(deliveriesInput, context) {
+  if (deliveriesInput !== void 0 && !Array.isArray(deliveriesInput)) {
+    throw new Error(`Durable run ${context} deliveries must be an array.`);
+  }
+  const deliveries = deliveriesInput ?? [];
+  if (deliveries.length > DURABLE_RUN_DELIVERY_MAX_COUNT) {
+    throw new Error(
+      `Durable run ${context} deliveries exceeds ${DURABLE_RUN_DELIVERY_MAX_COUNT} entries.`
+    );
+  }
+  const deliveryKeys = /* @__PURE__ */ new Set();
+  for (const delivery of deliveries) {
+    if (typeof delivery !== "object" || delivery === null) {
+      throw new Error("Durable run delivery must be an object.");
+    }
+    assertBoundedRequiredString(
+      delivery.kind,
+      "Durable run delivery kind",
+      DURABLE_RUN_DELIVERY_KIND_MAX_CHARS
+    );
+    assertBoundedRequiredString(
+      delivery.idempotencyKey,
+      "Durable run delivery idempotencyKey",
+      DURABLE_RUN_DELIVERY_IDEMPOTENCY_KEY_MAX_CHARS
+    );
+    if (deliveryKeys.has(delivery.idempotencyKey)) {
+      throw new Error(
+        `Durable run ${context} has duplicate delivery idempotencyKey: ${delivery.idempotencyKey}`
+      );
+    }
+    deliveryKeys.add(delivery.idempotencyKey);
+    serializeDurableRunJson(delivery.route, "delivery route");
+    serializeDurableRunJson(delivery.payload, "delivery payload");
+    if (delivery.attachment !== void 0 && (!(delivery.attachment instanceof Uint8Array) || delivery.attachment.length === 0 || delivery.attachment.length > DURABLE_RUN_ATTACHMENT_MAX_BYTES)) {
+      throw new Error("Invalid durable run delivery attachment.");
+    }
+  }
+}
+function serializeDurableRunJson(value, label, maxBytes2 = DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES) {
+  if (!Number.isSafeInteger(maxBytes2) || maxBytes2 < 1) {
+    throw new Error("Durable run JSON byte limit must be a positive integer.");
+  }
+  let snapshot;
+  try {
+    snapshot = snapshotJsonValue(value, /* @__PURE__ */ new Set(), 0);
+  } catch {
+    throw new Error(`${label} must contain only JSON-compatible values.`);
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(snapshot);
+  } catch {
+    throw new Error(`${label} must contain only JSON-compatible values.`);
+  }
+  const byteLength = new TextEncoder().encode(serialized).byteLength;
+  if (byteLength > maxBytes2) {
+    throw new Error(`${label} JSON exceeds ${maxBytes2} bytes.`);
+  }
+  return serialized;
+}
+function cronScheduledRunIdempotencyKey(jobId, definitionRevision, scheduledOccurrence) {
+  const canonicalOccurrence = canonicalScheduledOccurrence(scheduledOccurrence);
+  return `cron:${canonicalIdempotencyPart(jobId, "jobId")}:${requiredRevision(definitionRevision)}:${canonicalIdempotencyPart(canonicalOccurrence, "scheduledOccurrence")}`;
+}
+function cronManualRunIdempotencyKey(jobId, definitionRevision, requestId) {
+  return `cron-manual:${canonicalIdempotencyPart(jobId, "jobId")}:${requiredRevision(definitionRevision)}:${canonicalIdempotencyPart(requestId, "requestId")}`;
+}
+function snapshotJsonValue(value, ancestors, depth) {
+  if (depth > DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH) throw new Error("JSON depth exceeded.");
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("Non-finite number.");
+    return value;
+  }
+  if (typeof value !== "object") throw new Error("Unsupported JSON value.");
+  if (ancestors.has(value)) throw new Error("Cyclic JSON value.");
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new Error("Non-plain JSON array.");
+      }
+      const descriptors2 = Object.getOwnPropertyDescriptors(value);
+      const lengthDescriptor = descriptors2.length;
+      if (!lengthDescriptor || !("value" in lengthDescriptor)) {
+        throw new Error("Invalid JSON array length.");
+      }
+      const length = lengthDescriptor.value;
+      if (!Number.isSafeInteger(length) || length < 0) {
+        throw new Error("Invalid JSON array length.");
+      }
+      const snapshot2 = [];
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = descriptors2[String(index)];
+        if (!descriptor?.enumerable || !("value" in descriptor)) {
+          throw new Error("Sparse or accessor JSON array.");
+        }
+        snapshot2.push(snapshotJsonValue(descriptor.value, ancestors, depth + 1));
+      }
+      for (const key of Reflect.ownKeys(descriptors2)) {
+        if (key === "length") continue;
+        const descriptor = descriptors2[key];
+        if (!descriptor?.enumerable) continue;
+        if (typeof key !== "string" || !isCanonicalArrayIndex(key, length)) {
+          throw new Error("Unsupported JSON array property.");
+        }
+      }
+      return snapshot2;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new Error("Non-plain JSON object.");
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const snapshot = /* @__PURE__ */ Object.create(null);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      const descriptor = descriptors[key];
+      if (!descriptor?.enumerable) continue;
+      if (typeof key !== "string" || !("value" in descriptor)) {
+        throw new Error("Unsupported JSON property.");
+      }
+      snapshot[key] = snapshotJsonValue(descriptor.value, ancestors, depth + 1);
+    }
+    return snapshot;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+function isCanonicalArrayIndex(value, length) {
+  if (!/^(?:0|[1-9]\d*)$/u.test(value)) return false;
+  const index = Number(value);
+  return Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === value;
+}
+function canonicalIdempotencyPart(value, label) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`Cron idempotency ${label} is required.`);
+  }
+  try {
+    return encodeURIComponent(value).replace(/[!'()*]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  } catch {
+    throw new Error(`Cron idempotency ${label} must contain valid Unicode.`);
+  }
+}
+function requiredRevision(value) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error("Cron definition revision must be a non-negative integer.");
+  }
+  return value;
+}
+function canonicalScheduledOccurrence(value) {
+  if (typeof value !== "string" || !isValidIsoTimestamp(value)) {
+    throw new Error("Cron idempotency scheduledOccurrence must be a valid timestamp.");
+  }
+  return new Date(value).toISOString();
+}
+function assertCanonicalIsoTimestamp(value, label) {
+  if (!isValidIsoTimestamp(value) || new Date(value).toISOString() !== value) {
+    throw new Error(`${label} must be a canonical ISO timestamp.`);
+  }
+}
+function isValidIsoTimestamp(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/u.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day2 = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  const calendarDate = new Date(Date.UTC(year, month - 1, day2));
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day2) {
+    return false;
+  }
+  return Number.isFinite(Date.parse(value));
+}
+function assertDurableRunFailure(failure) {
+  if (typeof failure !== "object" || failure === null) {
+    throw new Error("Durable run failure must be an object.");
+  }
+  if (!FAILURE_CATEGORIES.has(failure.category)) {
+    throw new Error("Durable run failure category is invalid.");
+  }
+  if (!RETRY_SAFETY_VALUES.has(failure.retrySafety)) {
+    throw new Error("Durable run failure retrySafety is invalid.");
+  }
+  if (typeof failure.capabilityAvailable !== "boolean") {
+    throw new Error("Durable run failure capabilityAvailable must be boolean.");
+  }
+  if (!OPERATION_RISKS.has(failure.operationRisk)) {
+    throw new Error("Durable run failure operationRisk is invalid.");
+  }
+  if (!Array.isArray(failure.hints)) {
+    throw new Error("Durable run failure hints must be an array.");
+  }
+  if (failure.hints.length > DURABLE_RUN_FAILURE_HINT_MAX_COUNT) {
+    throw new Error(
+      `Durable run failure hints exceeds ${DURABLE_RUN_FAILURE_HINT_MAX_COUNT} entries.`
+    );
+  }
+  for (const hint of failure.hints) {
+    assertBoundedRequiredString(
+      hint,
+      "Durable run failure hint",
+      DURABLE_RUN_FAILURE_HINT_MAX_CHARS
+    );
+  }
+  assertBoundedRequiredString(
+    failure.failedStep,
+    "Durable run failure failedStep",
+    DURABLE_RUN_FAILURE_STEP_MAX_CHARS
+  );
+  assertBoundedRequiredString(
+    failure.diagnostic,
+    "Durable run failure diagnostic",
+    DURABLE_RUN_FAILURE_DIAGNOSTIC_MAX_CHARS
+  );
+  assertBoundedRequiredString(
+    failure.fingerprint,
+    "Durable run failure fingerprint",
+    DURABLE_RUN_FAILURE_FINGERPRINT_MAX_CHARS
+  );
+}
+function assertBoundedRequiredString(value, label, maxChars) {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${label} is required.`);
+  if (Array.from(value).length > maxChars) {
+    throw new Error(`${label} exceeds ${maxChars} characters.`);
+  }
+}
+
 // src/domain/cron-image.ts
-var CRON_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+var CRON_IMAGE_MAX_BYTES = DURABLE_RUN_ATTACHMENT_MAX_BYTES;
 var CRON_IMAGE_MAX_COUNT = 3;
+var CRON_IMAGE_DELIVERY_WINDOW_MS = 24 * 60 * 60 * 1e3;
 var cronImageNameSchema = external_exports.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}\.(?:png|jpe?g)$/i);
 var cronImageReferenceSchema = external_exports.strictObject({
   name: cronImageNameSchema,
@@ -53546,339 +53880,6 @@ function requireEntitiesUnchanged(name, previous, candidate, add) {
 import { createHash as createHash20, randomBytes as randomBytes7 } from "node:crypto";
 import fs24 from "node:fs/promises";
 import path30 from "node:path";
-
-// src/domain/durable-run.ts
-var DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES = 256 * 1024;
-var DURABLE_RUN_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
-var DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH = 64;
-var DURABLE_RUN_DELIVERY_MAX_COUNT = 16;
-var DURABLE_RUN_ERROR_CODE_MAX_CHARS = 128;
-var DURABLE_RUN_ERROR_SUMMARY_MAX_CHARS = 4e3;
-var DURABLE_RUN_DELIVERY_KIND_MAX_CHARS = 128;
-var DURABLE_RUN_DELIVERY_IDEMPOTENCY_KEY_MAX_CHARS = 512;
-var DURABLE_RUN_FAILURE_HINT_MAX_COUNT = 8;
-var DURABLE_RUN_FAILURE_HINT_MAX_CHARS = 500;
-var DURABLE_RUN_FAILURE_STEP_MAX_CHARS = 80;
-var DURABLE_RUN_FAILURE_DIAGNOSTIC_MAX_CHARS = 1e3;
-var DURABLE_RUN_FAILURE_FINGERPRINT_MAX_CHARS = 128;
-var FAILURE_CATEGORIES = /* @__PURE__ */ new Set([
-  "invalid_invocation",
-  "transient",
-  "authentication_required",
-  "permission_required",
-  "capability_unavailable",
-  "terminal",
-  "unknown"
-]);
-var RETRY_SAFETY_VALUES = /* @__PURE__ */ new Set(["safe", "unsafe", "unknown"]);
-var OPERATION_RISKS = /* @__PURE__ */ new Set([
-  "pure",
-  "read_only",
-  "idempotent_write",
-  "external_side_effect",
-  "unknown"
-]);
-var TERMINAL_STATUSES2 = /* @__PURE__ */ new Set([
-  "completed",
-  "partial",
-  "blocked",
-  "failed",
-  "cancelled"
-]);
-var ALLOWED_TRANSITIONS = {
-  queued: /* @__PURE__ */ new Set(["running", "cancelled"]),
-  running: /* @__PURE__ */ new Set([
-    "waiting_retry",
-    "waiting_user",
-    "recovering",
-    "completed",
-    "partial",
-    "blocked",
-    "failed",
-    "cancel_requested",
-    "cancelled"
-  ]),
-  waiting_retry: /* @__PURE__ */ new Set(["running", "cancelled"]),
-  waiting_user: /* @__PURE__ */ new Set(["queued", "cancelled"]),
-  recovering: /* @__PURE__ */ new Set([
-    "running",
-    "waiting_retry",
-    "waiting_user",
-    "blocked",
-    "failed",
-    "cancelled"
-  ]),
-  completed: /* @__PURE__ */ new Set(),
-  partial: /* @__PURE__ */ new Set(),
-  blocked: /* @__PURE__ */ new Set(),
-  failed: /* @__PURE__ */ new Set(),
-  cancel_requested: /* @__PURE__ */ new Set(["completed", "partial", "blocked", "failed", "cancelled"]),
-  cancelled: /* @__PURE__ */ new Set()
-};
-function isDurableRunTerminal(status) {
-  return TERMINAL_STATUSES2.has(status);
-}
-function assertDurableRunTransition(currentStatus, transition) {
-  if (!ALLOWED_TRANSITIONS[currentStatus].has(transition.status)) {
-    throw new Error(`Invalid durable run transition: ${currentStatus} -> ${transition.status}`);
-  }
-  if (!Number.isSafeInteger(transition.stateVersion) || transition.stateVersion < 1) {
-    throw new Error("Durable run transition stateVersion must be a positive integer.");
-  }
-  if ((transition.status === "waiting_retry" || transition.status === "recovering") && !transition.nextRunAt?.trim()) {
-    throw new Error(`Durable run transition nextRunAt is required for ${transition.status}.`);
-  }
-  if (transition.nextRunAt !== void 0) {
-    assertCanonicalIsoTimestamp(transition.nextRunAt, "Durable run transition nextRunAt");
-  }
-  if (transition.errorCode !== void 0) {
-    assertBoundedRequiredString(
-      transition.errorCode,
-      "Durable run transition errorCode",
-      DURABLE_RUN_ERROR_CODE_MAX_CHARS
-    );
-  }
-  if (transition.errorSummary !== void 0) {
-    assertBoundedRequiredString(
-      transition.errorSummary,
-      "Durable run transition errorSummary",
-      DURABLE_RUN_ERROR_SUMMARY_MAX_CHARS
-    );
-  }
-  if (transition.failure !== void 0) assertDurableRunFailure(transition.failure);
-  serializeDurableRunJson(transition.state, "state");
-  assertDurableRunDeliveryRequests(transition.deliveries, "transition");
-}
-function assertDurableRunDeliveryRequests(deliveriesInput, context) {
-  if (deliveriesInput !== void 0 && !Array.isArray(deliveriesInput)) {
-    throw new Error(`Durable run ${context} deliveries must be an array.`);
-  }
-  const deliveries = deliveriesInput ?? [];
-  if (deliveries.length > DURABLE_RUN_DELIVERY_MAX_COUNT) {
-    throw new Error(
-      `Durable run ${context} deliveries exceeds ${DURABLE_RUN_DELIVERY_MAX_COUNT} entries.`
-    );
-  }
-  const deliveryKeys = /* @__PURE__ */ new Set();
-  for (const delivery of deliveries) {
-    if (typeof delivery !== "object" || delivery === null) {
-      throw new Error("Durable run delivery must be an object.");
-    }
-    assertBoundedRequiredString(
-      delivery.kind,
-      "Durable run delivery kind",
-      DURABLE_RUN_DELIVERY_KIND_MAX_CHARS
-    );
-    assertBoundedRequiredString(
-      delivery.idempotencyKey,
-      "Durable run delivery idempotencyKey",
-      DURABLE_RUN_DELIVERY_IDEMPOTENCY_KEY_MAX_CHARS
-    );
-    if (deliveryKeys.has(delivery.idempotencyKey)) {
-      throw new Error(
-        `Durable run ${context} has duplicate delivery idempotencyKey: ${delivery.idempotencyKey}`
-      );
-    }
-    deliveryKeys.add(delivery.idempotencyKey);
-    serializeDurableRunJson(delivery.route, "delivery route");
-    serializeDurableRunJson(delivery.payload, "delivery payload");
-    if (delivery.attachment !== void 0 && (!(delivery.attachment instanceof Uint8Array) || delivery.attachment.length === 0 || delivery.attachment.length > DURABLE_RUN_ATTACHMENT_MAX_BYTES)) {
-      throw new Error("Invalid durable run delivery attachment.");
-    }
-  }
-}
-function serializeDurableRunJson(value, label, maxBytes2 = DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES) {
-  if (!Number.isSafeInteger(maxBytes2) || maxBytes2 < 1) {
-    throw new Error("Durable run JSON byte limit must be a positive integer.");
-  }
-  let snapshot;
-  try {
-    snapshot = snapshotJsonValue(value, /* @__PURE__ */ new Set(), 0);
-  } catch {
-    throw new Error(`${label} must contain only JSON-compatible values.`);
-  }
-  let serialized;
-  try {
-    serialized = JSON.stringify(snapshot);
-  } catch {
-    throw new Error(`${label} must contain only JSON-compatible values.`);
-  }
-  const byteLength = new TextEncoder().encode(serialized).byteLength;
-  if (byteLength > maxBytes2) {
-    throw new Error(`${label} JSON exceeds ${maxBytes2} bytes.`);
-  }
-  return serialized;
-}
-function cronScheduledRunIdempotencyKey(jobId, definitionRevision, scheduledOccurrence) {
-  const canonicalOccurrence = canonicalScheduledOccurrence(scheduledOccurrence);
-  return `cron:${canonicalIdempotencyPart(jobId, "jobId")}:${requiredRevision(definitionRevision)}:${canonicalIdempotencyPart(canonicalOccurrence, "scheduledOccurrence")}`;
-}
-function cronManualRunIdempotencyKey(jobId, definitionRevision, requestId) {
-  return `cron-manual:${canonicalIdempotencyPart(jobId, "jobId")}:${requiredRevision(definitionRevision)}:${canonicalIdempotencyPart(requestId, "requestId")}`;
-}
-function snapshotJsonValue(value, ancestors, depth) {
-  if (depth > DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH) throw new Error("JSON depth exceeded.");
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("Non-finite number.");
-    return value;
-  }
-  if (typeof value !== "object") throw new Error("Unsupported JSON value.");
-  if (ancestors.has(value)) throw new Error("Cyclic JSON value.");
-  ancestors.add(value);
-  try {
-    if (Array.isArray(value)) {
-      if (Object.getPrototypeOf(value) !== Array.prototype) {
-        throw new Error("Non-plain JSON array.");
-      }
-      const descriptors2 = Object.getOwnPropertyDescriptors(value);
-      const lengthDescriptor = descriptors2.length;
-      if (!lengthDescriptor || !("value" in lengthDescriptor)) {
-        throw new Error("Invalid JSON array length.");
-      }
-      const length = lengthDescriptor.value;
-      if (!Number.isSafeInteger(length) || length < 0) {
-        throw new Error("Invalid JSON array length.");
-      }
-      const snapshot2 = [];
-      for (let index = 0; index < length; index += 1) {
-        const descriptor = descriptors2[String(index)];
-        if (!descriptor?.enumerable || !("value" in descriptor)) {
-          throw new Error("Sparse or accessor JSON array.");
-        }
-        snapshot2.push(snapshotJsonValue(descriptor.value, ancestors, depth + 1));
-      }
-      for (const key of Reflect.ownKeys(descriptors2)) {
-        if (key === "length") continue;
-        const descriptor = descriptors2[key];
-        if (!descriptor?.enumerable) continue;
-        if (typeof key !== "string" || !isCanonicalArrayIndex(key, length)) {
-          throw new Error("Unsupported JSON array property.");
-        }
-      }
-      return snapshot2;
-    }
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
-      throw new Error("Non-plain JSON object.");
-    }
-    const descriptors = Object.getOwnPropertyDescriptors(value);
-    const snapshot = /* @__PURE__ */ Object.create(null);
-    for (const key of Reflect.ownKeys(descriptors)) {
-      const descriptor = descriptors[key];
-      if (!descriptor?.enumerable) continue;
-      if (typeof key !== "string" || !("value" in descriptor)) {
-        throw new Error("Unsupported JSON property.");
-      }
-      snapshot[key] = snapshotJsonValue(descriptor.value, ancestors, depth + 1);
-    }
-    return snapshot;
-  } finally {
-    ancestors.delete(value);
-  }
-}
-function isCanonicalArrayIndex(value, length) {
-  if (!/^(?:0|[1-9]\d*)$/u.test(value)) return false;
-  const index = Number(value);
-  return Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === value;
-}
-function canonicalIdempotencyPart(value, label) {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`Cron idempotency ${label} is required.`);
-  }
-  try {
-    return encodeURIComponent(value).replace(/[!'()*]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
-  } catch {
-    throw new Error(`Cron idempotency ${label} must contain valid Unicode.`);
-  }
-}
-function requiredRevision(value) {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error("Cron definition revision must be a non-negative integer.");
-  }
-  return value;
-}
-function canonicalScheduledOccurrence(value) {
-  if (typeof value !== "string" || !isValidIsoTimestamp(value)) {
-    throw new Error("Cron idempotency scheduledOccurrence must be a valid timestamp.");
-  }
-  return new Date(value).toISOString();
-}
-function assertCanonicalIsoTimestamp(value, label) {
-  if (!isValidIsoTimestamp(value) || new Date(value).toISOString() !== value) {
-    throw new Error(`${label} must be a canonical ISO timestamp.`);
-  }
-}
-function isValidIsoTimestamp(value) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/u.exec(value);
-  if (!match) return false;
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day2 = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  if (hour > 23 || minute > 59 || second > 59) return false;
-  const calendarDate = new Date(Date.UTC(year, month - 1, day2));
-  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day2) {
-    return false;
-  }
-  return Number.isFinite(Date.parse(value));
-}
-function assertDurableRunFailure(failure) {
-  if (typeof failure !== "object" || failure === null) {
-    throw new Error("Durable run failure must be an object.");
-  }
-  if (!FAILURE_CATEGORIES.has(failure.category)) {
-    throw new Error("Durable run failure category is invalid.");
-  }
-  if (!RETRY_SAFETY_VALUES.has(failure.retrySafety)) {
-    throw new Error("Durable run failure retrySafety is invalid.");
-  }
-  if (typeof failure.capabilityAvailable !== "boolean") {
-    throw new Error("Durable run failure capabilityAvailable must be boolean.");
-  }
-  if (!OPERATION_RISKS.has(failure.operationRisk)) {
-    throw new Error("Durable run failure operationRisk is invalid.");
-  }
-  if (!Array.isArray(failure.hints)) {
-    throw new Error("Durable run failure hints must be an array.");
-  }
-  if (failure.hints.length > DURABLE_RUN_FAILURE_HINT_MAX_COUNT) {
-    throw new Error(
-      `Durable run failure hints exceeds ${DURABLE_RUN_FAILURE_HINT_MAX_COUNT} entries.`
-    );
-  }
-  for (const hint of failure.hints) {
-    assertBoundedRequiredString(
-      hint,
-      "Durable run failure hint",
-      DURABLE_RUN_FAILURE_HINT_MAX_CHARS
-    );
-  }
-  assertBoundedRequiredString(
-    failure.failedStep,
-    "Durable run failure failedStep",
-    DURABLE_RUN_FAILURE_STEP_MAX_CHARS
-  );
-  assertBoundedRequiredString(
-    failure.diagnostic,
-    "Durable run failure diagnostic",
-    DURABLE_RUN_FAILURE_DIAGNOSTIC_MAX_CHARS
-  );
-  assertBoundedRequiredString(
-    failure.fingerprint,
-    "Durable run failure fingerprint",
-    DURABLE_RUN_FAILURE_FINGERPRINT_MAX_CHARS
-  );
-}
-function assertBoundedRequiredString(value, label, maxChars) {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${label} is required.`);
-  if (Array.from(value).length > maxChars) {
-    throw new Error(`${label} exceeds ${maxChars} characters.`);
-  }
-}
 
 // src/durable-run/sqlite-migrations.ts
 import { createHash as createHash19 } from "node:crypto";
@@ -61059,13 +61060,14 @@ var DurableRunWorker = class {
       );
       if (!claim) return;
       if (this.stopping) {
-        await this.options.repository.commitDelivery(claim, {
+        const result = claim.recoveredFromExpiredLease ? await this.recoverInterruptedDelivery(claim) : {
           status: "retry",
           errorCode: "durable_run_delivery_shutdown_before_send",
           errorSummary: "Worker shutdown started before delivery; the claim was released.",
           retryAt: claimedAt,
           resetAttemptCount: true
-        }, claimedAt);
+        };
+        await this.options.repository.commitDelivery(claim, result, this.nowIso());
         return;
       }
       this.startDelivery(claim);
@@ -62077,7 +62079,8 @@ var cronArtifactPayloadSchema = external_exports.strictObject({
 });
 var cronImagePayloadSchema = cronArtifactPayloadSchema.omit({ artifact: true }).extend({
   index: external_exports.number().int().min(0).max(CRON_IMAGE_MAX_COUNT - 1),
-  image: cronImageReferenceSchema
+  image: cronImageReferenceSchema,
+  expiresAt: external_exports.iso.datetime()
 });
 var registeredImages = external_exports.array(cronImageReferenceSchema).min(1).max(CRON_IMAGE_MAX_COUNT).refine((items) => new Set(items.map((item) => item.name)).size === items.length);
 function parseCronImageReferences(value) {
@@ -62637,6 +62640,7 @@ function matchesProjection(job, route, runId) {
 
 // src/cron/delivery.ts
 var MAX_RETRY_DELAY_MS2 = 5 * 6e4;
+var MAX_IMAGE_ATTEMPTS = 3;
 var AMBIGUOUS_SOCKET_ERROR_CODES = /* @__PURE__ */ new Set([
   "ECONNRESET",
   "ECONNABORTED",
@@ -62750,6 +62754,11 @@ async function deliverCronImage(options, claim, now, context) {
     if (!images || claim.workloadKind !== "cron_prompt" || claim.eventKey !== `cron_image:${payload.index}` || claim.idempotencyKey !== `cron:${claim.runId}:image:${payload.index}` || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
       throw new Error("Mismatched Cron image identity.");
     }
+    if (Date.parse(now) >= Date.parse(payload.expiresAt)) return {
+      status: "failed",
+      errorCode: "cron_image_delivery_expired",
+      errorSummary: "The Cron image delivery window expired."
+    };
     const run = await images.repository.get(claim.runId);
     if (!run || run.workloadKind !== "cron_prompt" || run.status !== "completed" || !isDeepStrictEqual6(run.route, claim.route)) {
       throw new Error("Cron image Run is unavailable.");
@@ -62765,7 +62774,7 @@ async function deliverCronImage(options, claim, now, context) {
       status: "retry",
       errorCode: "cron_image_report_pending",
       errorSummary: "Waiting for the original Cron report receipt.",
-      retryAt: new Date(Date.parse(now) + 1e3).toISOString(),
+      retryAt: new Date(Math.min(Date.parse(payload.expiresAt), Date.parse(now) + 5e3)).toISOString(),
       resetAttemptCount: true
     };
     if (report.status !== "sent" || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
@@ -62793,7 +62802,7 @@ async function deliverCronImage(options, claim, now, context) {
     if (!response?.trim()) throw new Error("Lark returned no image key.");
     key = response;
   } catch (error) {
-    if (claim.attemptCount < 3 && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
+    if (claim.attemptCount < MAX_IMAGE_ATTEMPTS && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
       return {
         status: "retry",
         errorCode: "cron_image_upload_retry",
@@ -62825,7 +62834,8 @@ async function deliverCronImage(options, claim, now, context) {
     await recordMessageOriginsSafely(options.originRecorder, response, claim, route, now);
     return result;
   } catch (error) {
-    return classifyDeliveryError2(error, claim, now);
+    const result = classifyDeliveryError2(error, claim, now);
+    return result.status === "retry" && claim.attemptCount >= MAX_IMAGE_ATTEMPTS ? { status: "failed", errorCode: "cron_image_send_retry_exhausted", errorSummary: result.errorSummary } : result;
   }
 }
 async function deliverCronArtifact(options, claim, now, context) {
@@ -63633,6 +63643,7 @@ var CronPromptWorkload = class {
       ...normalized.images ? { images: normalized.images.map((image) => image.reference) } : {}
     };
     const failed = normalized.runStatus === "failed";
+    const imagesExpireAt = new Date((this.options.now?.() ?? /* @__PURE__ */ new Date()).getTime() + CRON_IMAGE_DELIVERY_WINDOW_MS).toISOString();
     return {
       status: failed ? "failed" : "completed",
       stateVersion: CRON_RUN_STATE_VERSION,
@@ -63678,7 +63689,8 @@ var CronPromptWorkload = class {
             jobCreatedAt: claim.run.input.job.createdAt,
             jobRevision: claim.run.input.job.revision,
             index,
-            image: image.reference
+            image: image.reference,
+            expiresAt: imagesExpireAt
           },
           attachment: image.content
         }))
