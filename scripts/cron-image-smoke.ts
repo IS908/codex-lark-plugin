@@ -21,7 +21,7 @@ const now = '2026-12-01T00:00:00.000Z';
 const later = '2026-12-01T00:01:00.000Z';
 const job = {
   id: 'chart', createdAt: '2026-11-30T00:00:00.000Z', revision: 2,
-  type: 'prompt', name: 'Chart', prompt: 'Produce a text report with a chart.',
+  type: 'prompt', name: 'Chart', prompt: 'Produce a text report and attach the chart with send_message.',
   schedule: '0 8 * * *', scheduleHuman: 'daily', timezone: 'Asia/Singapore',
   targetChatId: 'oc_target', originChatId: 'oc_other', createdBy: 'ou_creator',
 } satisfies CronRunInput['job'];
@@ -45,6 +45,7 @@ try {
         useCodexSessions: false,
         runCodexExec: async (request) => {
           assert.match(request.prompt, /"type":"register_cron_image"/);
+          assert.match(request.prompt, /If the saved job prompt asks for send_message.*use register_cron_image instead/);
           assert.doesNotMatch(request.prompt, /"type":"send_message"/);
           assert.equal(request.extraEnv?.LARK_MANAGED_ARTIFACTS_DIR, undefined);
           staging = request.extraEnv?.LARK_CRON_IMAGE_DIR;

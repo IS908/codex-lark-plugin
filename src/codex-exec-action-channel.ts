@@ -381,6 +381,7 @@ export function buildCodexExecActionChannelPrompt(info: CodexExecActionChannelPr
     ...(info.cronImageRegistration ? actionLines('register_cron_image', [
       '  - {"type":"register_cron_image","name":"chart.png"}',
       `    For requested report images, write up to ${CRON_IMAGE_MAX_COUNT} PNG or JPEG files (at most ${CRON_IMAGE_MAX_BYTES / 1048576} MiB each) directly under LARK_CRON_IMAGE_DIR. Register each by basename, not a path. Include any chart explanations in the text report. The host delivers images as replies to the confirmed report; do not claim any image was sent.`,
+      '    If the saved job prompt asks for send_message to attach a chart, use register_cron_image instead. Do not skip requested images just because direct sending is blocked.',
     ]) : []),
     ...actionLines('save_memory', [
       '  - {"type":"save_memory","memory_type":"profile|chat|thread","content":"...","reason":"...","tier":"public|private","mode":"append|replace"}',
