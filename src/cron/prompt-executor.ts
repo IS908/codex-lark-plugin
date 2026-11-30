@@ -16,6 +16,7 @@ import type { JobFile } from '../job-contracts.js';
 import { JOB_THREAD_PREFIX, jobCreatedAtHash } from '../job-thread.js';
 import type { LarkMessage } from '../lark-message.js';
 import type { ManagedArtifactReference } from '../domain/managed-workspace.js';
+import type { CronImage } from '../domain/cron-image.js';
 import { ManagedWorkspaceStorageError } from '../managed-workspace-errors.js';
 import { assertManagedWorkspaceSandbox } from '../managed-workspace-exec.js';
 import { resolveManagedGitSelection } from '../managed-git-registry.js';
@@ -96,6 +97,8 @@ export function createCronPromptExecutor(options: CronPromptExecutorOptions): Cr
       };
       let report = '';
       const artifacts: ManagedArtifactReference[] = [];
+      const images: CronImage[] = [];
+      let rejectedImages = 0;
       let lifecycleGuardReason: string | null = null;
       let actionFailureReason: string | null = null;
       diagnostics.startStage('codex_exec');
@@ -107,6 +110,7 @@ export function createCronPromptExecutor(options: CronPromptExecutorOptions): Cr
         ...(managedWorkspace ? { managedWorkspace } : {}),
         ...(managedWorkspace ? { managedWorkspaceStore: options.managedWorkspaceStore } : {}),
         ...(managedWorkspace ? { onManagedArtifact: (reference: ManagedArtifactReference) => { artifacts.push(reference); } } : {}),
+        onCronImage: (image) => { images.push(image); },
         sessionStore: options.sessionStore,
         sessionHealth: options.sessionHealth,
         actionDispatcher: options.actionDispatcher,
@@ -116,7 +120,7 @@ export function createCronPromptExecutor(options: CronPromptExecutorOptions): Cr
         abortSignal: signal,
         actionPolicy: {
           blockedActionTypes: CRON_PROMPT_BLOCKED_ACTION_TYPES,
-          reason: 'Cron generation cannot mutate Feishu messages or create, rerun, update, or schedule background work. Return the report in final stdout for durable delivery.',
+          reason: 'Cron generation cannot mutate Feishu messages or create, rerun, update, or schedule background work. Return the text report in final stdout for durable delivery.',
         },
         runCodexExec: options.runCodexExec,
         useCodexSessions: options.useCodexSessions,
@@ -132,7 +136,8 @@ export function createCronPromptExecutor(options: CronPromptExecutorOptions): Cr
           lifecycleGuardReason = reason;
         },
         onActionResults: (results) => {
-          const failure = results.find((result) => !result.ok);
+          rejectedImages = results.filter((result) => !result.ok && result.action === 'register_cron_image').length;
+          const failure = results.find((result) => !result.ok && result.action !== 'register_cron_image');
           if (failure) actionFailureReason = failure.message;
         },
       });
@@ -151,11 +156,15 @@ export function createCronPromptExecutor(options: CronPromptExecutorOptions): Cr
       }
       diagnostics.completeStage('codex_exec');
       return {
-        report,
+        report: [report,
+          ...(rejectedImages ? [`Image registration failed for ${rejectedImages} request(s). No delivery was queued for those requests.`] : []),
+          ...(images.length ? [`Images queued: ${images.length}. Delivery is not yet confirmed.`] : []),
+        ].join('\n\n'),
         runStatus: 'success',
         failureReason: null,
         diagnostics: diagnostics.finish('success'),
         ...(artifacts.length ? { artifacts } : {}),
+        ...(images.length ? { images } : {}),
       };
     } catch (error) {
       if (signal.aborted) throw error;

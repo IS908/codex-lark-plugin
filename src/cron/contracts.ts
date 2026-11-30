@@ -3,6 +3,7 @@ import { MANAGED_DELIVERY_MAX_FILES, managedArtifactReferenceSchema, managedWork
   type ManagedArtifactReference, type ManagedWorkspaceAdmission } from '../domain/managed-workspace.js';
 import { z } from 'zod';
 import { workspaceProjectBindingSchema, type WorkspaceProjectBinding } from '../domain/workspace.js';
+import { CRON_IMAGE_MAX_COUNT, cronImageReferenceSchema, type CronImage, type CronImageReference } from '../domain/cron-image.js';
 
 export const CRON_RUN_INPUT_VERSION = 1;
 export const CRON_RUN_STATE_VERSION = 1;
@@ -46,6 +47,7 @@ export interface CronPromptExecution {
   failureReason: string | null;
   diagnostics: CronJobDiagnosticSnapshot;
   artifacts?: ManagedArtifactReference[];
+  images?: CronImage[];
   /** Set only when the executor guarantees that external execution never started. */
   retrySafe?: boolean;
 }
@@ -75,6 +77,7 @@ export type CronRunCommit =
       failureReason: string | null;
       diagnostics: CronJobDiagnosticSnapshot;
       artifacts?: ManagedArtifactReference[];
+      images?: CronImageReference[];
     }
   | {
       kind: 'message';
@@ -124,6 +127,20 @@ export const cronArtifactPayloadSchema = z.strictObject({
   artifact: managedArtifactReferenceSchema,
 });
 export type CronArtifactPayload = z.infer<typeof cronArtifactPayloadSchema>;
+
+export const cronImagePayloadSchema = cronArtifactPayloadSchema.omit({ artifact: true }).extend({
+  index: z.number().int().min(0).max(CRON_IMAGE_MAX_COUNT - 1),
+  image: cronImageReferenceSchema,
+  expiresAt: z.iso.datetime(),
+});
+export type CronImagePayload = z.infer<typeof cronImagePayloadSchema>;
+
+const registeredImages = z.array(cronImageReferenceSchema).min(1).max(CRON_IMAGE_MAX_COUNT)
+  .refine((items) => new Set(items.map((item) => item.name)).size === items.length);
+
+export function parseCronImageReferences(value: unknown): CronImageReference[] | undefined {
+  return value === undefined ? undefined : registeredImages.parse(value);
+}
 
 const registeredArtifacts = z.array(managedArtifactReferenceSchema).min(1).max(MANAGED_DELIVERY_MAX_FILES)
   .refine((entries) => new Set(entries.map((entry) => entry.relativePath)).size === entries.length);
@@ -242,7 +259,8 @@ export function parseCronRunState(value: unknown, version: number): CronRunState
     throw new Error('Cron Run commit status and diagnostics status are inconsistent.');
   }
   const artifacts = parseCronArtifacts(rawCommit.artifacts);
-  if (artifacts && runStatus !== 'success') throw new Error('Failed Cron Run cannot publish artifacts.');
+  const images = parseCronImageReferences(rawCommit.images);
+  if ((artifacts || images) && runStatus !== 'success') throw new Error('Failed Cron Run cannot publish attachments.');
   return {
     schemaVersion: 1,
     phase,
@@ -254,6 +272,7 @@ export function parseCronRunState(value: unknown, version: number): CronRunState
       failureReason,
       diagnostics,
       ...(artifacts ? { artifacts } : {}),
+      ...(images ? { images } : {}),
     },
   };
 }

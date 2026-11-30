@@ -20,6 +20,7 @@ import {
   sanitizeDiagnosticText,
 } from '../cronjob-diagnostics.js';
 import type { JobFile } from '../job-contracts.js';
+import { CRON_IMAGE_DELIVERY_WINDOW_MS, hasCronImageSignature } from '../domain/cron-image.js';
 import {
   CRON_RUN_STATE_VERSION,
   completedCronStatePreflight,
@@ -27,7 +28,9 @@ import {
   parseCronRunState,
   type CronPromptExecution,
   parseCronArtifacts,
+  parseCronImageReferences,
   type CronArtifactPayload,
+  type CronImagePayload,
   type CronPromptExecutor,
   type CronRunInput,
   type CronRunState,
@@ -138,8 +141,10 @@ export class CronPromptWorkload implements DurableRunWorkload<CronRunInput, Cron
       failureReason: normalized.failureReason,
       diagnostics: normalized.diagnostics,
       ...(normalized.artifacts ? { artifacts: normalized.artifacts } : {}),
+      ...(normalized.images ? { images: normalized.images.map((image) => image.reference) } : {}),
     };
     const failed = normalized.runStatus === 'failed';
+    const imagesExpireAt = new Date((this.options.now?.() ?? new Date()).getTime() + CRON_IMAGE_DELIVERY_WINDOW_MS).toISOString();
     return {
       status: failed ? 'failed' : 'completed',
       stateVersion: CRON_RUN_STATE_VERSION,
@@ -169,6 +174,15 @@ export class CronPromptWorkload implements DurableRunWorkload<CronRunInput, Cron
             schemaVersion: 1, jobId: claim.run.input.job.id, jobCreatedAt: claim.run.input.job.createdAt,
             jobRevision: claim.run.input.job.revision, index, artifact,
           } satisfies CronArtifactPayload,
+        })),
+        ...(normalized.images ?? []).map((image, index): DurableRunDeliveryRequest => ({
+          kind: 'cron_image', eventKey: `cron_image:${index}`, attemptId: claim.attempt.attemptId,
+          idempotencyKey: `cron:${claim.run.runId}:image:${index}`, route: claim.run.route,
+          payload: {
+            schemaVersion: 1, jobId: claim.run.input.job.id, jobCreatedAt: claim.run.input.job.createdAt,
+            jobRevision: claim.run.input.job.revision, index, image: image.reference, expiresAt: imagesExpireAt,
+          } satisfies CronImagePayload,
+          attachment: image.content,
         })),
       ],
     };
@@ -344,6 +358,16 @@ function normalizeExecution(
   runId: string,
   execution: CronPromptExecution,
 ): CronPromptExecution {
+  if (execution.images !== undefined) {
+    try {
+      if (execution.runStatus !== 'success' || execution.images.some(({ reference, content }) => !hasCronImageSignature(reference.name, content))) {
+        throw new Error('Invalid image admission.');
+      }
+      parseCronImageReferences(execution.images.map((image) => image.reference));
+    } catch {
+      return failedExecution(promptJob(input), runId, new Error('Cron image registration was invalid.'));
+    }
+  }
   if (execution.artifacts !== undefined) {
     try {
       if (!input.managedWorkspace || execution.runStatus !== 'success') throw new Error('Invalid artifact admission.');

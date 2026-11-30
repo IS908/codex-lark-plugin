@@ -1632,6 +1632,7 @@ function createCodexExecActionHandlerRegistry(
     get_run_trace: (action, context) => executeGetRunTrace(action, context.message, deps),
     send_message: (action, context) => executeSendMessage(action, context.message, deps),
     register_artifact: async () => ({ ok: false, action: 'register_artifact', message: 'Managed artifact registration requires a bound turn.' }),
+    register_cron_image: async () => ({ ok: false, action: 'register_cron_image', message: 'Cron image registration requires a scheduled report.' }),
     recall_message: (action, context) => executeRecallMessage(action, context.message, deps),
     create_continuation_job: (action, context) => executeCreateContinuation(action, context, deps),
   };

@@ -136,6 +136,7 @@ export interface DurableRunRepository {
     claim: DurableRunDeliveryClaim,
     now: string,
   ): Promise<DurableRunClaimMutationResult>;
+  readDeliveryAttachment?(claim: DurableRunDeliveryClaim, now: string): Promise<Uint8Array | null>;
   heartbeatDelivery?(
     claim: DurableRunDeliveryClaim,
     now: string,

@@ -246,6 +246,10 @@ async function main() {
         authorizedRoot: () => appConfig.codexExecCwd,
         uploadFile: (data, name) => channel.getLarkTransport().uploadFile(data, name),
       },
+      images: {
+        repository: continuationRuntime.durableRepository,
+        uploadImage: (data) => channel.getLarkTransport().uploadImage(data),
+      },
     });
     const promptExecutor = createCronPromptExecutor({
       identitySession,
