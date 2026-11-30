@@ -55936,11 +55936,14 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
           now
         );
       } else if (result.status === "retry") {
+        const resetAttemptCount = result.resetAttemptCount ? 1 : 0;
+        const refundAttemptCount = result.refundAttemptCount ? 1 : 0;
+        const clearAttemptTimes = resetAttemptCount || refundAttemptCount && claim.attemptCount === 1 ? 1 : 0;
         update = this.database.prepare(`
           UPDATE durable_outbox
           SET status = 'pending', next_attempt_at = ?, worker_id = NULL,
               lease_expires_at = NULL,
-              attempt_count = CASE WHEN ? THEN 0 ELSE attempt_count END,
+              attempt_count = CASE WHEN ? THEN 0 ELSE MAX(0, attempt_count - ?) END,
               first_attempt_at = CASE WHEN ? THEN NULL ELSE first_attempt_at END,
               last_attempt_at = CASE WHEN ? THEN NULL ELSE last_attempt_at END,
               error_code = ?, error_summary = ?, updated_at = ?
@@ -55948,9 +55951,10 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
             AND attempt_count = ? AND lease_expires_at = ? AND lease_expires_at > ?
         `).run(
           result.retryAt ?? now,
-          result.resetAttemptCount ? 1 : 0,
-          result.resetAttemptCount ? 1 : 0,
-          result.resetAttemptCount ? 1 : 0,
+          resetAttemptCount,
+          refundAttemptCount,
+          clearAttemptTimes,
+          clearAttemptTimes,
           result.errorCode,
           result.errorSummary,
           now,
@@ -61065,7 +61069,7 @@ var DurableRunWorker = class {
           errorCode: "durable_run_delivery_shutdown_before_send",
           errorSummary: "Worker shutdown started before delivery; the claim was released.",
           retryAt: claimedAt,
-          resetAttemptCount: true
+          refundAttemptCount: true
         };
         await this.options.repository.commitDelivery(claim, result, this.nowIso());
         return;
@@ -62641,6 +62645,11 @@ function matchesProjection(job, route, runId) {
 // src/cron/delivery.ts
 var MAX_RETRY_DELAY_MS2 = 5 * 6e4;
 var MAX_IMAGE_ATTEMPTS = 3;
+var CRON_IMAGE_EXPIRED = {
+  status: "failed",
+  errorCode: "cron_image_delivery_expired",
+  errorSummary: "The Cron image delivery window expired."
+};
 var AMBIGUOUS_SOCKET_ERROR_CODES = /* @__PURE__ */ new Set([
   "ECONNRESET",
   "ECONNABORTED",
@@ -62748,17 +62757,15 @@ async function deliverCronImage(options, claim, now, context) {
   let route;
   let reportId;
   let content;
+  let expiresAt;
   try {
     route = parseCronDeliveryRoute(claim.route);
     const payload = cronImagePayloadSchema.parse(claim.payload);
     if (!images || claim.workloadKind !== "cron_prompt" || claim.eventKey !== `cron_image:${payload.index}` || claim.idempotencyKey !== `cron:${claim.runId}:image:${payload.index}` || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
       throw new Error("Mismatched Cron image identity.");
     }
-    if (Date.parse(now) >= Date.parse(payload.expiresAt)) return {
-      status: "failed",
-      errorCode: "cron_image_delivery_expired",
-      errorSummary: "The Cron image delivery window expired."
-    };
+    expiresAt = Date.parse(payload.expiresAt);
+    if (Date.parse(now) >= expiresAt) return CRON_IMAGE_EXPIRED;
     const run = await images.repository.get(claim.runId);
     if (!run || run.workloadKind !== "cron_prompt" || run.status !== "completed" || !isDeepStrictEqual6(run.route, claim.route)) {
       throw new Error("Cron image Run is unavailable.");
@@ -62774,7 +62781,7 @@ async function deliverCronImage(options, claim, now, context) {
       status: "retry",
       errorCode: "cron_image_report_pending",
       errorSummary: "Waiting for the original Cron report receipt.",
-      retryAt: new Date(Math.min(Date.parse(payload.expiresAt), Date.parse(now) + 5e3)).toISOString(),
+      retryAt: new Date(Math.min(expiresAt, Date.parse(now) + 5e3)).toISOString(),
       resetAttemptCount: true
     };
     if (report.status !== "sent" || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
@@ -62813,6 +62820,7 @@ async function deliverCronImage(options, claim, now, context) {
     return { status: "failed", errorCode: "cron_image_upload_failed", errorSummary: "Feishu did not confirm the image upload." };
   }
   try {
+    if ((options.now?.() ?? /* @__PURE__ */ new Date()).getTime() >= expiresAt) return CRON_IMAGE_EXPIRED;
     if (context && !await context.markExternalSendStarted()) return { status: "superseded" };
     const response = await options.sendReply({
       chat_id: route.targetChatId,

@@ -33,7 +33,7 @@ try {
   appConfig.codexExecSandbox = 'workspace-write';
   appConfig.managedWorkspaceConfigPath = path.join(root, 'no-managed-storage.json');
   for (const mode of ['success', 'invalid_path', 'invalid_name', 'invalid_bytes', 'upload_failed', 'send_failed',
-    'no_receipt', 'report_failed', 'interrupted_send', 'expired', 'send_retry_exhausted'] as const) {
+    'no_receipt', 'report_failed', 'interrupted_send', 'expired', 'late_upload', 'send_retry_exhausted'] as const) {
     const databasePath = path.join(root, `${mode}.sqlite`);
     const invalid = ['invalid_path', 'invalid_name', 'invalid_bytes'].includes(mode);
     let repository = await SqliteDurableRunRepository.open({ databasePath });
@@ -91,14 +91,17 @@ try {
       const sent: ReplyRequest[] = [];
       const transportSends: LarkTransportSendRequest[] = [];
       let clock = now;
+      let imageClock: string | undefined;
       let uploadCount = 0;
       let imageSendStarted = false;
       let simulatedCrash = false;
+      let refundedClaim = false;
       const delivery = createCronDelivery({
-        now: () => new Date(clock),
+        now: () => new Date(imageClock ?? clock),
         images: { repository, uploadImage: async (bytes) => {
           uploadCount++;
           assert.deepEqual(bytes, png);
+          if (mode === 'late_upload') imageClock = '2026-12-02T00:00:01.000Z';
           return mode === 'upload_failed' ? undefined : 'img_chart';
         } },
         sendReply: async (request) => {
@@ -132,6 +135,15 @@ try {
         const lease = new Date(Date.parse(clock) + 1500).toISOString();
         const pending = await repository.claimDelivery(['cron_prompt'], 'sender', clock, lease);
         if (!pending) continue;
+        if (pending.kind === 'cron_image' && mode === 'send_retry_exhausted' && pending.attemptCount === 3 && !refundedClaim) {
+          assert.equal(await repository.commitDelivery(pending, {
+            status: 'retry', errorCode: 'shutdown', errorSummary: 'Not sent', refundAttemptCount: true,
+          }, clock), 'committed');
+          const remaining = await repository.getDeliverySnapshot(pending.runId, 'cron_image');
+          assert.equal(remaining?.attemptCount, 2);
+          refundedClaim = true;
+          continue;
+        }
         if (pending.kind === 'cron_image' && mode === 'interrupted_send' && !simulatedCrash
           && (await repository.getDeliverySnapshot(pending.runId, 'cron_terminal'))?.status === 'sent') {
           assert.equal(await repository.markDeliveryStarted(pending, clock), 'committed');
@@ -162,12 +174,13 @@ try {
         assert.match(sent[0].text, /registration failed/i);
         continue;
       }
-      if (mode === 'report_failed' || mode === 'interrupted_send' || mode === 'expired') {
-        assert.equal(uploadCount, 0);
+      if (mode === 'report_failed' || mode === 'interrupted_send' || mode === 'expired' || mode === 'late_upload') {
+        assert.equal(uploadCount, mode === 'late_upload' ? 1 : 0);
+        assert.equal(imageSendStarted, false);
         assert.equal(sent.length, 1);
         const expected = {
           report_failed: 'cron_image_report_unconfirmed', interrupted_send: 'cron_delivery_interrupted_unknown',
-          expired: 'cron_image_delivery_expired',
+          expired: 'cron_image_delivery_expired', late_upload: 'cron_image_delivery_expired',
         };
         assert.equal(outcomes.get('cron_image')?.errorCode, expected[mode]);
         continue;
@@ -190,7 +203,10 @@ try {
       }
       if (mode === 'upload_failed') assert.equal(outcome.errorCode, 'cron_image_upload_failed');
       if (mode === 'send_failed') assert.equal(outcome.errorCode, 'cron_delivery_rejected');
-      if (mode === 'send_retry_exhausted') assert.equal(outcome.errorCode, 'cron_image_send_retry_exhausted');
+      if (mode === 'send_retry_exhausted') {
+        assert.equal(outcome.errorCode, 'cron_image_send_retry_exhausted');
+        assert.equal(refundedClaim, true);
+      }
     } finally {
       repository.close();
     }

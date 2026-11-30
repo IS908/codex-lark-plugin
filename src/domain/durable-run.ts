@@ -247,6 +247,7 @@ export type DurableRunDeliveryResult =
       errorSummary: string;
       retryAt?: string;
       resetAttemptCount?: boolean;
+      refundAttemptCount?: boolean;
       terminalConflict?: 'unknown' | 'superseded';
     }
   | {

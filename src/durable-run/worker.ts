@@ -276,7 +276,7 @@ export class DurableRunWorker {
               errorCode: 'durable_run_delivery_shutdown_before_send',
               errorSummary: 'Worker shutdown started before delivery; the claim was released.',
               retryAt: claimedAt,
-              resetAttemptCount: true,
+              refundAttemptCount: true,
             };
         await this.options.repository.commitDelivery(claim, result, this.nowIso());
         return;

@@ -789,11 +789,14 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
           now,
         );
       } else if (result.status === 'retry') {
+        const resetAttemptCount = result.resetAttemptCount ? 1 : 0;
+        const refundAttemptCount = result.refundAttemptCount ? 1 : 0;
+        const clearAttemptTimes = (resetAttemptCount || (refundAttemptCount && claim.attemptCount === 1)) ? 1 : 0;
         update = this.database.prepare(`
           UPDATE durable_outbox
           SET status = 'pending', next_attempt_at = ?, worker_id = NULL,
               lease_expires_at = NULL,
-              attempt_count = CASE WHEN ? THEN 0 ELSE attempt_count END,
+              attempt_count = CASE WHEN ? THEN 0 ELSE MAX(0, attempt_count - ?) END,
               first_attempt_at = CASE WHEN ? THEN NULL ELSE first_attempt_at END,
               last_attempt_at = CASE WHEN ? THEN NULL ELSE last_attempt_at END,
               error_code = ?, error_summary = ?, updated_at = ?
@@ -801,9 +804,10 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
             AND attempt_count = ? AND lease_expires_at = ? AND lease_expires_at > ?
         `).run(
           result.retryAt ?? now,
-          result.resetAttemptCount ? 1 : 0,
-          result.resetAttemptCount ? 1 : 0,
-          result.resetAttemptCount ? 1 : 0,
+          resetAttemptCount,
+          refundAttemptCount,
+          clearAttemptTimes,
+          clearAttemptTimes,
           result.errorCode,
           result.errorSummary,
           now,

@@ -45,6 +45,11 @@ export interface CronDeliveryOptions {
 
 const MAX_RETRY_DELAY_MS = 5 * 60_000;
 const MAX_IMAGE_ATTEMPTS = 3;
+const CRON_IMAGE_EXPIRED = {
+  status: 'failed' as const,
+  errorCode: 'cron_image_delivery_expired',
+  errorSummary: 'The Cron image delivery window expired.',
+};
 const AMBIGUOUS_SOCKET_ERROR_CODES = new Set([
   'ECONNRESET',
   'ECONNABORTED',
@@ -166,6 +171,7 @@ async function deliverCronImage(
   let route: CronDeliveryRoute;
   let reportId: string;
   let content: Buffer;
+  let expiresAt: number;
   try {
     route = parseCronDeliveryRoute(claim.route);
     const payload = cronImagePayloadSchema.parse(claim.payload);
@@ -174,9 +180,8 @@ async function deliverCronImage(
       || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
       throw new Error('Mismatched Cron image identity.');
     }
-    if (Date.parse(now) >= Date.parse(payload.expiresAt)) return {
-      status: 'failed', errorCode: 'cron_image_delivery_expired', errorSummary: 'The Cron image delivery window expired.',
-    };
+    expiresAt = Date.parse(payload.expiresAt);
+    if (Date.parse(now) >= expiresAt) return CRON_IMAGE_EXPIRED;
     const run = await images.repository.get(claim.runId);
     if (!run || run.workloadKind !== 'cron_prompt' || run.status !== 'completed' || !isDeepStrictEqual(run.route, claim.route)) {
       throw new Error('Cron image Run is unavailable.');
@@ -191,7 +196,7 @@ async function deliverCronImage(
     if (!report || !isDeepStrictEqual(report.route, claim.route)) throw new Error('Missing original report.');
     if (report.status === 'pending' || report.status === 'sending') return {
       status: 'retry', errorCode: 'cron_image_report_pending', errorSummary: 'Waiting for the original Cron report receipt.',
-      retryAt: new Date(Math.min(Date.parse(payload.expiresAt), Date.parse(now) + 5000)).toISOString(), resetAttemptCount: true,
+      retryAt: new Date(Math.min(expiresAt, Date.parse(now) + 5000)).toISOString(), resetAttemptCount: true,
     };
     if (report.status !== 'sent' || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
       status: 'failed', errorCode: 'cron_image_report_unconfirmed', errorSummary: 'The original report was not confirmed sent.',
@@ -225,6 +230,7 @@ async function deliverCronImage(
     return { status: 'failed', errorCode: 'cron_image_upload_failed', errorSummary: 'Feishu did not confirm the image upload.' };
   }
   try {
+    if ((options.now?.() ?? new Date()).getTime() >= expiresAt) return CRON_IMAGE_EXPIRED;
     if (context && !await context.markExternalSendStarted()) return { status: 'superseded' };
     const response = await options.sendReply({
       chat_id: route.targetChatId, reply_to: reportId, thread_id: reportId, text: '', routing: 'standalone',

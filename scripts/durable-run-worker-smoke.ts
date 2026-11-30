@@ -1306,7 +1306,7 @@ assert.deepEqual(markerRaceRepository.transitions, []);
 for (const recoveredFromExpiredLease of [false, true]) {
   const deliveryRaceRepository = createRepositoryHarness();
   deliveryRaceRepository.deliveryClaim = {
-    ...createDeliveryClaim('async_task', 'delivery-race'), recoveredFromExpiredLease,
+    ...createDeliveryClaim('async_task', 'delivery-race'), attemptCount: 3, recoveredFromExpiredLease,
   };
   const originalClaimDelivery = deliveryRaceRepository.repository.claimDelivery.bind(
     deliveryRaceRepository.repository,
@@ -1346,7 +1346,7 @@ for (const recoveredFromExpiredLease of [false, true]) {
     errorCode: 'durable_run_delivery_shutdown_before_send',
     errorSummary: 'Worker shutdown started before delivery; the claim was released.',
     retryAt: '2026-07-19T00:00:00.000Z',
-    resetAttemptCount: true,
+    refundAttemptCount: true,
   }]);
 }
 
