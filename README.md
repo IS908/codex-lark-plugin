@@ -1,7 +1,7 @@
 # Codex Lark Plugin
 
 [![docs](https://img.shields.io/badge/docs-中文-blue)](README_CN.md)
-[![version](https://img.shields.io/badge/version-2.21.0-informational)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.22.0-informational)](CHANGELOG.md)
 [![node](https://img.shields.io/badge/node-%3E%3D24.15.0-339933?logo=node.js&logoColor=white)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
@@ -76,6 +76,7 @@ The plugin connects to Feishu via the Lark SDK WebSocket client, receives messag
 ### Scheduled Jobs (CronJob)
 
 - **Two job types**: `message` commits fixed content without Codex execution; `prompt` runs a generation-only `codex exec` turn. Both commit output to the durable outbox before Feishu delivery.
+- For a report with charts, ask for PNG or JPEG images in the `prompt` job. A writable Cron run can register up to three images (5 MiB each) without managed workspace storage. Images are sent as native Feishu replies in the confirmed report's thread. The text report does not confirm image delivery; the outbox tracks each image receipt separately. Read-only runs do not expose image registration.
 - Prompt job failures include structured run diagnostics: run metadata, observable stage timings, diagnostic-only progress, and redacted `codex exec` stdout/stderr tails when available
 - Standard cron expressions + simplified aliases (`every 30m`, `daily at 09:00`, `weekdays at 17:00`)
 - Create and manage jobs through Feishu chat or the `$lark:jobs` skill
@@ -355,6 +356,8 @@ For prompt Cron jobs, request file deliverables in the job prompt. A managed run
 can register up to five nonempty files of at most 30 MB each from its formal
 artifact directory. The outbox verifies and sends the files as replies to the
 confirmed report. A failed attachment does not resend the report.
+Use the separate Cron image action for native chart previews; managed file
+attachments still use the file delivery path.
 
 For managed foreground IM turns, the plugin records the text reply and requested
 formal files before sending. After the text is confirmed, pending files can be

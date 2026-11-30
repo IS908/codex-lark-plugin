@@ -1,7 +1,7 @@
 # Codex Lark Plugin
 
 [![docs](https://img.shields.io/badge/docs-English-blue)](README.md)
-[![version](https://img.shields.io/badge/version-2.21.0-informational)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.22.0-informational)](CHANGELOG.md)
 [![node](https://img.shields.io/badge/node-%3E%3D24.15.0-339933?logo=node.js&logoColor=white)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
@@ -72,6 +72,7 @@
 ### 定时任务（CronJob）
 
 - **两种任务类型**：`message` 不运行 Codex，直接提交固定内容；`prompt` 运行只负责生成结果的 `codex exec`。两者都会先把输出事务化写入 durable outbox，再投递到飞书。
+- 在 `prompt` 任务中要求 PNG 或 JPEG 图表即可；可写的普通 Cron 不用启用托管工作区也能登记最多三张图片，每张不超过 5 MiB。报告确认送达后，原生图片会回复到该报告的话题。文字报告不代表图片已送达，投递队列分别记录每张图片的回执。只读模式不开放图片登记。
 - Prompt job 失败时会包含结构化 run 诊断：run 元数据、可观测阶段耗时、仅用于诊断的 progress，以及可用时脱敏后的 `codex exec` stdout/stderr tail
 - 标准 cron 表达式 + 简化别名（`every 30m`、`daily at 09:00`、`weekdays at 17:00`）
 - 通过飞书聊天或 `$lark:jobs` skill 创建和管理任务
@@ -300,6 +301,7 @@ Cron 不支持启用托管目录。
 
 提示词型 Cron 可在任务提示词中显式要求文件交付。托管运行最多登记 5 个非空正式文件，
 每个不超过 30 MB。报告确认发送后，投递队列再校验并以回复方式发送附件；附件失败不会重发报告。
+如需原生图片预览，使用独立的 Cron 图片登记；现有托管文件附件仍按文件投递。
 
 托管前台 IM 轮次在发送前登记文本回复和用户明确要求的正式文件。文本回复确认后，插件重连或
 重放同一轮次时，可在不重跑 Codex、无需临时目录的情况下发送待投递附件。恢复时会重新核对

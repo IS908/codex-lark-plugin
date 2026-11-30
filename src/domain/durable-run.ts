@@ -125,6 +125,7 @@ export interface DurableRunDeliveryRequest {
   idempotencyKey: string;
   route: unknown;
   payload: unknown;
+  attachment?: Uint8Array;
   metadata?: unknown;
   createdAt?: string;
   nextAttemptAt?: string;
@@ -257,6 +258,7 @@ export type DurableRunDeliveryResult =
   | { status: 'superseded' };
 
 export const DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES = 256 * 1024;
+export const DURABLE_RUN_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH = 64;
 export const DURABLE_RUN_DELIVERY_MAX_COUNT = 16;
 
@@ -405,6 +407,10 @@ export function assertDurableRunDeliveryRequests(
     deliveryKeys.add(delivery.idempotencyKey);
     serializeDurableRunJson(delivery.route, 'delivery route');
     serializeDurableRunJson(delivery.payload, 'delivery payload');
+    if (delivery.attachment !== undefined && (!(delivery.attachment instanceof Uint8Array)
+      || delivery.attachment.length === 0 || delivery.attachment.length > DURABLE_RUN_ATTACHMENT_MAX_BYTES)) {
+      throw new Error('Invalid durable run delivery attachment.');
+    }
   }
 }
 

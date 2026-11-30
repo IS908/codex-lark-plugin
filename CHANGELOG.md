@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-01
+
+### Added
+- Send PNG and JPEG charts from writable prompt Cron jobs as native Feishu image replies, with no managed workspace required. Verify the run-owned file and persist each image with the report before delivery. Track each send separately and never replay an ambiguous send (#408).
+
+### Upgrade notes
+- The durable-run database migrates from schema 11 to 12. Take a SQLite-consistent backup before upgrading if you need to roll back to an earlier plugin version.
+
 ## [2.21.0] - 2026-11-22
 
 ### Added

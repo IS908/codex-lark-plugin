@@ -47,6 +47,8 @@ import { isManagedWorkspaceDependencyError } from './managed-workspace-dependenc
 import { resolveManagedGitSelection } from './managed-git-registry.js';
 import { ManagedWorkspaceStorageError, validateManagedRunDirectory } from './managed-workspace-storage.js';
 import { readManagedArtifact } from './managed-workspace-artifact.js';
+import { createCronImageStaging } from './cron-image-staging.js';
+import { CRON_IMAGE_MAX_COUNT, type CronImage } from './domain/cron-image.js';
 import type { ManagedWorkspaceStore } from './ports/managed-workspace.js';
 import { deliverForegroundArtifacts, type ForegroundArtifactDeliveryOptions } from './foreground-artifact-delivery.js';
 import type { ForegroundArtifactBatch } from './domain/managed-workspace.js';
@@ -81,6 +83,7 @@ export interface CodexExecDeliveryBaseOptions {
   onLifecycleGuard?: (reason: string) => void;
   onActionResults?: (results: CodexExecActionExecutionResult[]) => void;
   onManagedArtifact?: (reference: ManagedArtifactReference) => void;
+  onCronImage?: (image: CronImage) => void;
   uploadManagedArtifact?: ForegroundArtifactDeliveryOptions['upload'];
   authorizeForegroundArtifactRoute?: ForegroundArtifactDeliveryOptions['allowsRoute'];
   continuationAvailable?: boolean;
@@ -184,6 +187,7 @@ async function enrichCodexExecActionPromptInfo(
   continuationPermitted: boolean,
   blockedActionTypes: readonly CodexExecAction['type'][] = [],
   managedArtifactRegistration = false,
+  cronImageRegistration = false,
 ): Promise<CodexExecActionChannelPromptInfo | null> {
   if (!info?.enabled) return info;
   const baseInfo = {
@@ -201,6 +205,7 @@ async function enrichCodexExecActionPromptInfo(
       || accessControlStore.isAllowedUserId(message.senderId),
     ...(blockedActionTypes.length > 0 ? { blockedActionTypes } : {}),
     managedArtifactRegistration,
+    cronImageRegistration,
   };
   if (blockedActionTypes.includes('run_local_cli_tool')) return baseInfo;
   const exposeForegroundHostTools = appConfig.codexExecSandbox !== 'danger-full-access';
@@ -441,7 +446,9 @@ export function buildCodexExecPrompt(
         ]
       : []),
     ...(actionInfo?.blockedActionTypes?.includes('send_message')
-      ? ['This is a generation-only turn. Return all user-visible content in final stdout; direct send_message delivery is unavailable.']
+      ? [actionInfo.cronImageRegistration
+        ? 'This is a generation-only turn. Return the text report in final stdout and register requested images separately; direct send_message is unavailable.'
+        : 'This is a generation-only turn. Return the text report in final stdout; no image delivery action or direct send_message is available.']
       : ['Use send_message when the user asks Codex to send back an image, file, or ordered text+image rich message through Feishu. For a single image/file, use message.kind=image|file with source=local_path, source=current_message:first_image, or source=quoted_message:first_image. File messages only support local_path. For mixed text and images, use message.kind=rich with ordered parts; the parent bridge prefers one Feishu post and falls back to split messages while preserving order and thread context. Do not use send_message for document comments, audio, video, or interactive cards yet.']),
     'Do not put chat_id, thread_id, open_id, created_by, or caller in the action request; the parent Lark bridge derives identity from the current Feishu event.',
     'For ordinary replies, do not write an action request.',
@@ -581,6 +588,12 @@ export async function deliverMessageViaCodexExec(
   if (!actionChannel) {
     throw new Error('Codex exec action side channel setup failed.');
   }
+  const cronImages = message.chatType === 'cronjob' && opts.onCronImage && appConfig.codexExecSandbox !== 'read-only'
+    ? await createCronImageStaging(path.dirname(actionChannel.filePath), workspaceOptions.authorizedRoot).catch(async () => {
+      await actionChannel.cleanup();
+      throw new Error('Cron image staging setup failed.');
+    })
+    : undefined;
   const continuationPermitted = shouldExposeContinuationForMessage(message, directive?.requestText);
   const progressSink = await createCodexExecProgressSink({
     baseDir: progressBaseDir,
@@ -615,6 +628,7 @@ export async function deliverMessageViaCodexExec(
         continuationPermitted,
         managed?.git ? [...(opts.actionPolicy?.blockedActionTypes ?? []), 'run_local_cli_tool'] : opts.actionPolicy?.blockedActionTypes,
         Boolean(managed && onManagedArtifact),
+        Boolean(cronImages),
       ),
     ),
     imagePaths: collectImagePaths(message),
@@ -635,6 +649,7 @@ export async function deliverMessageViaCodexExec(
           extraEnv: {
             ...(progressSink?.extraEnv ?? {}),
             ...(actionChannel?.extraEnv ?? {}),
+            ...(cronImages ? { LARK_CRON_IMAGE_DIR: cronImages.directory } : {}),
           },
           ...(progressSink
             ? {
@@ -734,9 +749,22 @@ export async function deliverMessageViaCodexExec(
     });
   }
 
-  let sideChannelActions: CodexExecAction[] = [];
+  let actionResults: CodexExecActionExecutionResult[] = [];
   try {
-    sideChannelActions = (await actionChannel.read()).actions;
+    const { actions } = await actionChannel.read();
+    if (actions.length > 0) actionResults = await dispatchCodexExecActions({
+      opts,
+      message,
+      actions,
+      parentSessionId: result.sessionId ?? usedResumeSessionId ?? null,
+      workspaceProject: workspace,
+      explicitWorkspaceProject: selector !== undefined,
+      model: sessionModel ?? opts.modelOverride ?? appConfig.codexExecModel,
+      continuationPermitted,
+      managed,
+      onManagedArtifact,
+      cronImages,
+    });
   } catch (err) {
     (err as { stdoutTail?: string }).stdoutTail ??= result.text;
     throw err;
@@ -748,19 +776,7 @@ export async function deliverMessageViaCodexExec(
   let suppressVisibleReply = false;
   let continuationCreated = false;
   let continuationFailure: CodexExecActionExecutionResult | undefined;
-  if (sideChannelActions.length > 0) {
-    const actionResults = await dispatchCodexExecActions({
-      opts,
-      message,
-      actions: sideChannelActions,
-      parentSessionId: result.sessionId ?? usedResumeSessionId ?? null,
-      workspaceProject: workspace,
-      explicitWorkspaceProject: selector !== undefined,
-      model: sessionModel ?? opts.modelOverride ?? appConfig.codexExecModel,
-      continuationPermitted,
-      managed,
-      onManagedArtifact,
-    });
+  if (actionResults.length > 0) {
     opts.onActionResults?.(actionResults);
     const continuation = actionResults.find(
       (actionResult) =>
@@ -908,10 +924,12 @@ async function dispatchCodexExecActions(input: {
   explicitWorkspaceProject: boolean;
   managed?: ManagedRunAllocation;
   onManagedArtifact?: (reference: ManagedArtifactReference) => void;
+  cronImages?: Awaited<ReturnType<typeof createCronImageStaging>>;
 }): Promise<CodexExecActionExecutionResult[]> {
   const blocked = new Set(input.opts.actionPolicy?.blockedActionTypes ?? []);
   if (input.managed?.git) blocked.add('run_local_cli_tool');
-  const allowedActions = input.actions.filter((action) => action.type !== 'register_artifact' && !blocked.has(action.type));
+  const allowedActions = input.actions.filter((action) => action.type !== 'register_artifact'
+    && action.type !== 'register_cron_image' && !blocked.has(action.type));
   const allowedResults = input.opts.actionDispatcher && allowedActions.length > 0
     ? await input.opts.actionDispatcher.execute({
         message: input.message,
@@ -925,6 +943,7 @@ async function dispatchCodexExecActions(input: {
     : [];
   let allowedIndex = 0;
   const registered = new Set<string>();
+  const registeredImages = new Set<string>();
   const results: CodexExecActionExecutionResult[] = [];
   for (const action of input.actions) {
     if (blocked.has(action.type)) {
@@ -934,6 +953,23 @@ async function dispatchCodexExecActions(input: {
         message: input.managed?.git && action.type === 'run_local_cli_tool' ? 'Host CLI tools cannot run inside the isolated Git checkout sandbox.'
           : input.opts.actionPolicy?.reason ?? `${action.type} is unavailable for this turn.`,
       });
+    } else if (action.type === 'register_cron_image') {
+      let ok = false;
+      try {
+        if (!input.cronImages || !input.opts.onCronImage) throw new Error('Cron image registration unavailable.');
+        if (!registeredImages.has(action.name)) {
+          if (registeredImages.size >= CRON_IMAGE_MAX_COUNT) throw new Error('Too many Cron images.');
+          input.opts.abortSignal?.throwIfAborted();
+          const image = await input.cronImages.read(action.name);
+          input.opts.abortSignal?.throwIfAborted();
+          input.opts.onCronImage(image);
+          registeredImages.add(action.name);
+        }
+        ok = true;
+      } catch {
+        // Action diagnostics must not echo a model-supplied path.
+      }
+      results.push({ action: action.type, ok, message: ok ? 'Registered Cron image for delivery.' : 'Cron image registration failed.' });
     } else if (action.type === 'register_artifact') {
       const { managed, opts } = input;
       let ok = false;

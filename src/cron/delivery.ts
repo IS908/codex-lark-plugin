@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isFeishuOpenMessageId } from '../codex-exec-error.js';
 import type {
@@ -14,7 +15,8 @@ import {
 } from '../feishu-retry.js';
 import { isPermanentTargetError } from '../scheduler-policy.js';
 import { sanitizeDiagnosticText } from '../cronjob-diagnostics.js';
-import { cronArtifactPayloadSchema, parseCronRunState, type CronArtifactPayload, type CronTerminalPayload } from './contracts.js';
+import { cronArtifactPayloadSchema, cronImagePayloadSchema, parseCronRunInput, parseCronRunState, type CronArtifactPayload, type CronTerminalPayload } from './contracts.js';
+import { hasCronImageSignature } from '../domain/cron-image.js';
 import { loadCommittedCronArtifact } from './managed-artifacts.js';
 import {
   autoPauseCronJobForDeliveryFailure,
@@ -35,6 +37,10 @@ export interface CronDeliveryOptions {
     authorizedRoot: () => string;
     uploadFile: (data: Buffer, fileName: string) => Promise<string | undefined>;
   };
+  images?: {
+    repository: DurableRunRepository;
+    uploadImage: (data: Buffer) => Promise<string | undefined>;
+  };
 }
 
 const MAX_RETRY_DELAY_MS = 5 * 60_000;
@@ -53,7 +59,7 @@ export function createCronDelivery(options: CronDeliveryOptions): DurableRunDeli
         errorCode: 'cron_delivery_interrupted_unknown',
         errorSummary: 'Delivery was interrupted after sending may have started; it was not replayed.',
       };
-      if (claim.kind === 'cron_artifact') return result;
+      if (claim.kind === 'cron_artifact' || claim.kind === 'cron_image') return result;
       try {
         const route = parseCronDeliveryRoute(claim.route);
         const payload = parseCronTerminalPayload(claim.payload);
@@ -73,6 +79,7 @@ export function createCronDelivery(options: CronDeliveryOptions): DurableRunDeli
     async deliver(claim, context): Promise<DurableRunDeliveryResult> {
       const now = (options.now ?? (() => new Date()))().toISOString();
       if (claim.kind === 'cron_artifact') return deliverCronArtifact(options, claim, now, context);
+      if (claim.kind === 'cron_image') return deliverCronImage(options, claim, now, context);
       let route: CronDeliveryRoute;
       let payload: CronTerminalPayload;
       try {
@@ -145,6 +152,91 @@ export function createCronDelivery(options: CronDeliveryOptions): DurableRunDeli
       return result;
     },
   };
+}
+
+async function deliverCronImage(
+  options: CronDeliveryOptions, claim: DurableRunDeliveryClaim, now: string, context?: DurableRunDeliveryContext,
+): Promise<DurableRunDeliveryResult> {
+  if (claim.recoveredFromExpiredLease) return {
+    status: 'unknown', errorCode: 'cron_delivery_interrupted_unknown',
+    errorSummary: 'An interrupted image send was not replayed.',
+  };
+  const { images } = options;
+  let route: CronDeliveryRoute;
+  let reportId: string;
+  let content: Buffer;
+  try {
+    route = parseCronDeliveryRoute(claim.route);
+    const payload = cronImagePayloadSchema.parse(claim.payload);
+    if (!images || claim.workloadKind !== 'cron_prompt' || claim.eventKey !== `cron_image:${payload.index}`
+      || claim.idempotencyKey !== `cron:${claim.runId}:image:${payload.index}`
+      || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
+      throw new Error('Mismatched Cron image identity.');
+    }
+    const run = await images.repository.get(claim.runId);
+    if (!run || run.workloadKind !== 'cron_prompt' || run.status !== 'completed' || !isDeepStrictEqual(run.route, claim.route)) {
+      throw new Error('Cron image Run is unavailable.');
+    }
+    const { job } = parseCronRunInput(run.input, run.inputVersion, 'prompt');
+    const { commit } = parseCronRunState(run.state, run.stateVersion);
+    if (job.id !== payload.jobId || job.createdAt !== payload.jobCreatedAt || job.revision !== payload.jobRevision
+      || commit?.kind !== 'prompt' || commit.runStatus !== 'success' || !isDeepStrictEqual(commit.images?.[payload.index], payload.image)) {
+      throw new Error('Cron image does not match its committed reference.');
+    }
+    const report = await images.repository.getDeliverySnapshot?.(claim.runId, 'cron_terminal');
+    if (!report || !isDeepStrictEqual(report.route, claim.route)) throw new Error('Missing original report.');
+    if (report.status === 'pending' || report.status === 'sending') return {
+      status: 'retry', errorCode: 'cron_image_report_pending', errorSummary: 'Waiting for the original Cron report receipt.',
+      retryAt: new Date(Date.parse(now) + 1000).toISOString(), resetAttemptCount: true,
+    };
+    if (report.status !== 'sent' || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
+      status: 'failed', errorCode: 'cron_image_report_unconfirmed', errorSummary: 'The original report was not confirmed sent.',
+    };
+    reportId = report.messageId;
+    const bytes = await images.repository.readDeliveryAttachment?.(claim, now);
+    if (!bytes) throw new Error('Missing committed Cron image.');
+    content = Buffer.from(bytes);
+    if (!hasCronImageSignature(payload.image.name, content) || createHash('sha256').update(content).digest('hex') !== payload.image.sha256) {
+      throw new Error('Cron image checksum mismatch.');
+    }
+  } catch {
+    return {
+      status: 'failed', errorCode: 'cron_image_reference_invalid',
+      errorSummary: 'The committed Cron image or report reference is unavailable or no longer matches.',
+    };
+  }
+
+  let key: string;
+  try {
+    const response = await images.uploadImage(content);
+    if (!response?.trim()) throw new Error('Lark returned no image key.');
+    key = response;
+  } catch (error) {
+    if (claim.attemptCount < 3 && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
+      return {
+        status: 'retry', errorCode: 'cron_image_upload_retry', errorSummary: 'Image upload failed before any message was sent.',
+        retryAt: new Date(Date.parse(now) + retryDelayMs(claim.attemptCount)).toISOString(),
+      };
+    }
+    return { status: 'failed', errorCode: 'cron_image_upload_failed', errorSummary: 'Feishu did not confirm the image upload.' };
+  }
+  try {
+    if (context && !await context.markExternalSendStarted()) return { status: 'superseded' };
+    const response = await options.sendReply({
+      chat_id: route.targetChatId, reply_to: reportId, thread_id: reportId, text: '', routing: 'standalone',
+      rawMessage: { msgType: 'image', content: JSON.stringify({ image_key: key }) },
+      idempotencyKey: claim.idempotencyKey, retry: { attempts: 1, retryTimeout: false },
+    });
+    const result = classifyReplyResult(response);
+    if (result.status !== 'sent') return result;
+    if (!isFeishuOpenMessageId(result.messageId)) return {
+      status: 'unknown', errorCode: 'cron_delivery_confirmation_missing', errorSummary: 'No valid Feishu image message ID was returned.',
+    };
+    await recordMessageOriginsSafely(options.originRecorder, response, claim, route, now);
+    return result;
+  } catch (error) {
+    return classifyDeliveryError(error, claim, now);
+  }
 }
 
 async function deliverCronArtifact(

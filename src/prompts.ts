@@ -178,8 +178,8 @@ export function cronJobPrompt(jobName: string, sendChatId: string, prompt: strin
   const safeChatId = assertSafeChatId(sendChatId);
   return [
     `[CronJob]`,
-    `Execute this task and reply to chat_id=${safeChatId} with the result.`,
-    `Do NOT reply to any other chat. Use a subagent when possible so the main thread stays responsive.`,
+    `Execute this task and return the text report in final stdout. The host delivers it to chat_id=${safeChatId}.`,
+    'Do not send messages directly. Use the provided registration action for requested files or images when available.',
     ``,
     untrustedDataBlock('cronjob-name', jobName),
     ``,

@@ -384,6 +384,7 @@ export const CodexExecActionSchema = z.discriminatedUnion('type', [
   GetRunTraceActionSchema,
   SendMessageActionSchema,
   z.strictObject({ type: z.literal('register_artifact'), relative_path: z.string().min(1).max(2048) }),
+  z.strictObject({ type: z.literal('register_cron_image'), name: z.string().min(1).max(128) }),
   RecallMessageActionSchema,
   CreateContinuationActionBaseSchema,
 ]).superRefine((action, ctx) => {

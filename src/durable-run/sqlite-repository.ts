@@ -31,7 +31,7 @@ import type {
 } from '../ports/durable-run.js';
 import {
   DURABLE_RUN_SCHEMA_VERSION,
-  migrateSqliteToDurableV11,
+  migrateSqliteToDurableSchema,
 } from './sqlite-migrations.js';
 
 type SqlRow = Record<string, null | number | bigint | string | Uint8Array>;
@@ -88,7 +88,7 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
   }
 
   async initialize(): Promise<void> {
-    await retrySqliteBusy(() => migrateSqliteToDurableV11(this.database));
+    await retrySqliteBusy(() => migrateSqliteToDurableSchema(this.database));
   }
 
   getManagedWorkspaceStore(): SqliteManagedWorkspaceStore {
@@ -487,6 +487,7 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
       for (const delivery of deliveries) {
         const eventKey = delivery.eventKey
           ?? deliveryEventKey(delivery.kind, delivery.idempotencyKey);
+        const deliveryId = delivery.outboxId ?? outboxId(delivery.idempotencyKey);
         this.database.prepare(`
           INSERT INTO durable_outbox (
             outbox_id, run_id, event_key, kind, attempt_id, route_json,
@@ -494,7 +495,7 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
             attempt_count, next_attempt_at, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
         `).run(
-          delivery.outboxId ?? outboxId(delivery.idempotencyKey),
+          deliveryId,
           claim.run.runId,
           eventKey,
           delivery.kind,
@@ -507,6 +508,9 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
           delivery.createdAt ?? now,
           now,
         );
+        if (delivery.attachment) this.database.prepare(`
+          INSERT INTO durable_outbox_attachments (outbox_id, bytes) VALUES (?, ?)
+        `).run(deliveryId, delivery.attachment);
       }
       return 'committed';
     });
@@ -673,6 +677,16 @@ export class SqliteDurableRunRepository implements DurableRunRepository {
         ...(recoveredFromExpiredLease ? { recoveredFromExpiredLease: true } : {}),
       };
     });
+  }
+
+  async readDeliveryAttachment(claim: DurableRunDeliveryClaim, now: string): Promise<Uint8Array | null> {
+    const row = this.database.prepare(`
+      SELECT a.bytes FROM durable_outbox_attachments a
+      JOIN durable_outbox o ON o.outbox_id = a.outbox_id
+      WHERE o.outbox_id = ? AND o.run_id = ? AND o.status = 'sending' AND o.worker_id = ?
+        AND o.attempt_count = ? AND o.lease_expires_at > ?
+    `).get(claim.outboxId, claim.runId, claim.workerId, claim.attemptCount, now);
+    return row?.bytes instanceof Uint8Array ? row.bytes : null;
   }
 
   async markDeliveryStarted(

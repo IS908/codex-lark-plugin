@@ -3374,8 +3374,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path39) {
-      let input = path39;
+    function removeDotSegments(path40) {
+      let input = path40;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3449,11 +3449,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path39) {
-      if (path39 === "" || path39[0] === "/") {
-        return removeDotSegments(path39);
+    function removeDotSegmentsRelative(path40) {
+      if (path40 === "" || path40[0] === "/") {
+        return removeDotSegments(path40);
       }
-      const segments = path39.split("/");
+      const segments = path40.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3816,8 +3816,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path39 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path39 && path39 !== "/" ? path39 : void 0;
+        const path40 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path40 && path40 !== "/" ? path40 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7354,12 +7354,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs29, exportName) {
+    function addFormats(ajv, list, fs30, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs29[f]);
+        ajv.addFormat(f, fs30[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -16975,8 +16975,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path39, errorMaps, issueData } = params;
-  const fullPath = [...path39, ...issueData.path || []];
+  const { data, path: path40, errorMaps, issueData } = params;
+  const fullPath = [...path40, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -17091,11 +17091,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path39, key) {
+  constructor(parent, value, path40, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path39;
+    this._path = path40;
     this._key = key;
   }
   get path() {
@@ -20646,11 +20646,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path39) {
-  if (path39.length === 0) {
+function getDotPath(path40) {
+  if (path40.length === 0) {
     return "object root";
   }
-  return path39.reduce((acc, seg, index) => {
+  return path40.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -26177,7 +26177,7 @@ var EMPTY_COMPLETION_RESULT = {
 };
 
 // src/index.ts
-import path38 from "node:path";
+import path39 from "node:path";
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process2 from "node:process";
@@ -28994,8 +28994,8 @@ function cronJobPrompt(jobName, sendChatId, prompt) {
   const safeChatId = assertSafeChatId(sendChatId);
   return [
     `[CronJob]`,
-    `Execute this task and reply to chat_id=${safeChatId} with the result.`,
-    `Do NOT reply to any other chat. Use a subagent when possible so the main thread stays responsive.`,
+    `Execute this task and return the text report in final stdout. The host delivers it to chat_id=${safeChatId}.`,
+    "Do not send messages directly. Use the provided registration action for requested files or images when available.",
     ``,
     untrustedDataBlock("cronjob-name", jobName),
     ``,
@@ -39179,6 +39179,7 @@ var CodexExecActionSchema = external_exports.discriminatedUnion("type", [
   GetRunTraceActionSchema,
   SendMessageActionSchema,
   external_exports.strictObject({ type: external_exports.literal("register_artifact"), relative_path: external_exports.string().min(1).max(2048) }),
+  external_exports.strictObject({ type: external_exports.literal("register_cron_image"), name: external_exports.string().min(1).max(128) }),
   RecallMessageActionSchema,
   CreateContinuationActionBaseSchema
 ]).superRefine((action, ctx) => {
@@ -40538,6 +40539,7 @@ function createCodexExecActionHandlerRegistry(deps) {
     get_run_trace: (action, context) => executeGetRunTrace(action, context.message, deps),
     send_message: (action, context) => executeSendMessage(action, context.message, deps),
     register_artifact: async () => ({ ok: false, action: "register_artifact", message: "Managed artifact registration requires a bound turn." }),
+    register_cron_image: async () => ({ ok: false, action: "register_cron_image", message: "Cron image registration requires a scheduled report." }),
     recall_message: (action, context) => executeRecallMessage(action, context.message, deps),
     create_continuation_job: (action, context) => executeCreateContinuation(action, context, deps)
   };
@@ -40621,7 +40623,7 @@ async function withManagedWorkspace(request, allocation, gitRegistry, store) {
 ${[
       `Scratch directory: ${JSON.stringify(scratch)}`,
       `Formal artifact directory: ${JSON.stringify(artifacts)}`,
-      "Use scratch for temporary files. Keep files intended for delivery in the formal artifact directory.",
+      "Use scratch for temporary files. Write deliverables for register_artifact in the formal artifact directory.",
       "These paths do not extend the source workspace authorization or override the current sandbox mode."
     ].join("\n")}`,
     extraEnv: {
@@ -46988,7 +46990,7 @@ function startSdkChannelRuntimeWithRetry(channel, options = {}) {
 }
 
 // src/codex-exec-delivery.ts
-import path26 from "node:path";
+import path27 from "node:path";
 
 // src/codex-exec-progress.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
@@ -47295,6 +47297,21 @@ function isLowSignalProgress(text) {
 import { randomUUID as randomUUID5 } from "node:crypto";
 import fs20 from "node:fs/promises";
 import path22 from "node:path";
+
+// src/domain/cron-image.ts
+var CRON_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+var CRON_IMAGE_MAX_COUNT = 3;
+var cronImageNameSchema = external_exports.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}\.(?:png|jpe?g)$/i);
+var cronImageReferenceSchema = external_exports.strictObject({
+  name: cronImageNameSchema,
+  sha256: external_exports.string().regex(/^[a-f0-9]{64}$/)
+});
+function hasCronImageSignature(name, content) {
+  if (content.length === 0 || content.length > CRON_IMAGE_MAX_BYTES) return false;
+  return /\.png$/i.test(name) ? content.length >= 33 && content.subarray(0, 16).equals(Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")) : /\.jpe?g$/i.test(name) && content.length >= 8 && content.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex")) && content.subarray(-2).equals(Buffer.from("ffd9", "hex"));
+}
+
+// src/codex-exec-action-channel.ts
 var IDENTITY_FIELDS2 = /* @__PURE__ */ new Set([
   "chat_id",
   "chatId",
@@ -47555,6 +47572,10 @@ function buildCodexExecActionChannelPrompt(info) {
     ...info.managedArtifactRegistration ? actionLines("register_artifact", [
       '  - {"type":"register_artifact","relative_path":"report.csv"}',
       "    Register only requested deliverables already written under LARK_MANAGED_ARTIFACTS_DIR. The host verifies and delivers them separately. Do not claim they were sent."
+    ]) : [],
+    ...info.cronImageRegistration ? actionLines("register_cron_image", [
+      '  - {"type":"register_cron_image","name":"chart.png"}',
+      `    For requested report images, write up to ${CRON_IMAGE_MAX_COUNT} PNG or JPEG files (at most ${CRON_IMAGE_MAX_BYTES / 1048576} MiB each) directly under LARK_CRON_IMAGE_DIR. Register each by basename, not a path. Include any chart explanations in the text report. The host delivers images as replies to the confirmed report; do not claim any image was sent.`
     ]) : [],
     ...actionLines("save_memory", [
       '  - {"type":"save_memory","memory_type":"profile|chat|thread","content":"...","reason":"...","tier":"public|private","mode":"append|replace"}'
@@ -47905,8 +47926,31 @@ async function runArtifactOperation(options, sha2562, input, operation = input ?
   }
 }
 
-// src/foreground-artifact-delivery.ts
+// src/cron-image-staging.ts
+import fs21 from "node:fs/promises";
 import path25 from "node:path";
+async function createCronImageStaging(turnDirectory, authorizedRoot) {
+  const directory = path25.join(turnDirectory, "images");
+  await fs21.mkdir(directory, { mode: 448 });
+  const binding = await pinWorkspacePath(authorizedRoot, directory);
+  return {
+    directory: binding.directory,
+    async read(untrustedName) {
+      const name = cronImageNameSchema.parse(untrustedName);
+      const { content, sha256: sha2562 } = await readManagedArtifact({
+        binding,
+        relativePath: name,
+        maxBytes: CRON_IMAGE_MAX_BYTES,
+        revalidate: async () => (await validateWorkspaceProject(authorizedRoot, binding)).directory
+      });
+      if (!hasCronImageSignature(name, content)) throw new Error("Unsupported Cron image contents.");
+      return { reference: { name, sha256: sha2562 }, content };
+    }
+  };
+}
+
+// src/foreground-artifact-delivery.ts
+import path26 from "node:path";
 async function deliverForegroundArtifacts(store, allocation, batch, authorizedRoot, options) {
   const sessionKey2 = buildCodexExecSessionKey(batch.chatId, batch.threadId);
   const owner = managedForegroundRunOwner({
@@ -47960,7 +48004,7 @@ async function deliverForegroundArtifacts(store, allocation, batch, authorizedRo
     if (!maySend()) return true;
     let fileKey;
     try {
-      fileKey = await options.upload(bytes, path25.posix.basename(reference.relativePath));
+      fileKey = await options.upload(bytes, path26.posix.basename(reference.relativePath));
     } catch {
     }
     if (!fileKey) continue;
@@ -48035,7 +48079,7 @@ function resolveProgressLimits(overrides = {}) {
     pollIntervalMs: overrides.pollIntervalMs ?? appConfig.codexExecProgressPollIntervalMs
   };
 }
-async function enrichCodexExecActionPromptInfo(info, message, continuationAvailable, continuationPermitted, blockedActionTypes = [], managedArtifactRegistration = false) {
+async function enrichCodexExecActionPromptInfo(info, message, continuationAvailable, continuationPermitted, blockedActionTypes = [], managedArtifactRegistration = false, cronImageRegistration = false) {
   if (!info?.enabled) return info;
   const baseInfo = {
     ...info,
@@ -48044,7 +48088,8 @@ async function enrichCodexExecActionPromptInfo(info, message, continuationAvaila
     continuationWorkingRoot: appConfig.continuationWorkingRoot,
     continuationTrustedPersonalWorkspaceEligible: message.senderId === appConfig.ownerOpenId || accessControlStore.isAllowedUserId(message.senderId),
     ...blockedActionTypes.length > 0 ? { blockedActionTypes } : {},
-    managedArtifactRegistration
+    managedArtifactRegistration,
+    cronImageRegistration
   };
   if (blockedActionTypes.includes("run_local_cli_tool")) return baseInfo;
   const exposeForegroundHostTools = appConfig.codexExecSandbox !== "danger-full-access";
@@ -48223,7 +48268,7 @@ function buildCodexExecPrompt(message, displayLabel, progressInfo = null, action
       'For cronjob schedule fields, use only supported recurring formats: "daily at 09:00", "weekdays at 09:00", "weekly on mon at 09:00", "every 5m", "every 2h", or a 5-field cron expression such as "0 9 * * *". Do not use one-off or natural-language aliases such as "once", "now", "later", "tomorrow at 09:00", or "YYYY-MM-DD HH:mm". Use timezone for an IANA timezone such as "Asia/Shanghai", "Asia/Tokyo", or "UTC"; if omitted, the plugin stores the current LARK_CRON_TIMEZONE default into the job file.',
       "For existing cronjobs, prefer the stable job_id returned by create_job/list_jobs; use name only when it is unique. If create_job reports that a job already exists, use list_jobs plus update_job, disable_job, delete_job, or upsert_job instead of retrying create_job with the same name."
     ] : [],
-    ...actionInfo?.blockedActionTypes?.includes("send_message") ? ["This is a generation-only turn. Return all user-visible content in final stdout; direct send_message delivery is unavailable."] : ["Use send_message when the user asks Codex to send back an image, file, or ordered text+image rich message through Feishu. For a single image/file, use message.kind=image|file with source=local_path, source=current_message:first_image, or source=quoted_message:first_image. File messages only support local_path. For mixed text and images, use message.kind=rich with ordered parts; the parent bridge prefers one Feishu post and falls back to split messages while preserving order and thread context. Do not use send_message for document comments, audio, video, or interactive cards yet."],
+    ...actionInfo?.blockedActionTypes?.includes("send_message") ? [actionInfo.cronImageRegistration ? "This is a generation-only turn. Return the text report in final stdout and register requested images separately; direct send_message is unavailable." : "This is a generation-only turn. Return the text report in final stdout; no image delivery action or direct send_message is available."] : ["Use send_message when the user asks Codex to send back an image, file, or ordered text+image rich message through Feishu. For a single image/file, use message.kind=image|file with source=local_path, source=current_message:first_image, or source=quoted_message:first_image. File messages only support local_path. For mixed text and images, use message.kind=rich with ordered parts; the parent bridge prefers one Feishu post and falls back to split messages while preserving order and thread context. Do not use send_message for document comments, audio, video, or interactive cards yet."],
     "Do not put chat_id, thread_id, open_id, created_by, or caller in the action request; the parent Lark bridge derives identity from the current Feishu event.",
     "For ordinary replies, do not write an action request.",
     "If this turn intentionally should not send a Feishu reply, put [LARK_DEFER] or [LARK_NO_REPLY] on its own line outside code fences, optionally followed by a short reason.",
@@ -48303,7 +48348,7 @@ async function deliverMessageViaCodexExec(opts) {
   if (priorUnmanaged) {
     if ("project" in priorUnmanaged) {
       workspace = await validateWorkspaceProject(workspaceOptions.authorizedRoot, priorUnmanaged.project);
-    } else if (priorUnmanaged.fallbackCwd !== path26.resolve(workspaceOptions.authorizedRoot)) {
+    } else if (priorUnmanaged.fallbackCwd !== path27.resolve(workspaceOptions.authorizedRoot)) {
       throw new ManagedWorkspaceStorageError("invalid_binding");
     }
   } else if (priorManaged) {
@@ -48334,7 +48379,7 @@ async function deliverMessageViaCodexExec(opts) {
     authorizedRoots: [workspaceOptions.authorizedRoot],
     project: workspace,
     preserveOptOut: true,
-    ...appConfig.codexExecSandbox !== "read-only" ? { fallbackDirectory: path26.resolve(workspaceOptions.authorizedRoot) } : {}
+    ...appConfig.codexExecSandbox !== "read-only" ? { fallbackDirectory: path27.resolve(workspaceOptions.authorizedRoot) } : {}
   });
   const foregroundArtifacts = [];
   const onManagedArtifact = managedStore && artifactIO ? (reference) => {
@@ -48348,8 +48393,8 @@ async function deliverMessageViaCodexExec(opts) {
   const existingSession = compatibleSession?.managedGitCheckoutScope === gitCheckoutScope && sameWorkspaceProject(compatibleSession?.workspaceProject, workspace) && (workspace === void 0 || compatibleSession?.workspaceProjectSenderId === message.senderId) ? compatibleSession : null;
   const sessionModel = useCodexSessions && storedSession?.model ? storedSession.model : null;
   const progressLimits = resolveProgressLimits(opts.progressLimits);
-  const progressBaseDir = path26.resolve(opts.progressBaseDir ?? appConfig.codexExecCwd);
-  const actionBaseDir = path26.resolve(opts.actionBaseDir ?? appConfig.codexExecCwd);
+  const progressBaseDir = path27.resolve(opts.progressBaseDir ?? appConfig.codexExecCwd);
+  const actionBaseDir = path27.resolve(opts.actionBaseDir ?? appConfig.codexExecCwd);
   const actionChannel = await createCodexExecActionChannel({
     baseDir: actionBaseDir,
     caller: message.senderId,
@@ -48360,6 +48405,10 @@ async function deliverMessageViaCodexExec(opts) {
   if (!actionChannel) {
     throw new Error("Codex exec action side channel setup failed.");
   }
+  const cronImages = message.chatType === "cronjob" && opts.onCronImage && appConfig.codexExecSandbox !== "read-only" ? await createCronImageStaging(path27.dirname(actionChannel.filePath), workspaceOptions.authorizedRoot).catch(async () => {
+    await actionChannel.cleanup();
+    throw new Error("Cron image staging setup failed.");
+  }) : void 0;
   const continuationPermitted = shouldExposeContinuationForMessage(message, directive?.requestText);
   const progressSink = await createCodexExecProgressSink({
     baseDir: progressBaseDir,
@@ -48385,7 +48434,8 @@ async function deliverMessageViaCodexExec(opts) {
         opts.continuationAvailable ?? true,
         continuationPermitted,
         managed?.git ? [...opts.actionPolicy?.blockedActionTypes ?? [], "run_local_cli_tool"] : opts.actionPolicy?.blockedActionTypes,
-        Boolean(managed && onManagedArtifact)
+        Boolean(managed && onManagedArtifact),
+        Boolean(cronImages)
       )
     ),
     imagePaths: collectImagePaths(message),
@@ -48404,7 +48454,8 @@ async function deliverMessageViaCodexExec(opts) {
     ...progressSink || actionChannel ? {
       extraEnv: {
         ...progressSink?.extraEnv ?? {},
-        ...actionChannel?.extraEnv ?? {}
+        ...actionChannel?.extraEnv ?? {},
+        ...cronImages ? { LARK_CRON_IMAGE_DIR: cronImages.directory } : {}
       },
       ...progressSink ? {
         progress: {
@@ -48426,7 +48477,7 @@ async function deliverMessageViaCodexExec(opts) {
     if (!launchWorkspace) return runCodexExec(await protectLegacyGitWorkspace(runRequest, appConfig.managedWorkspaceConfigPath));
     const { authorizedRoot } = workspaceOptions;
     const sideChannelFiles = [actionChannel.filePath, ...progressSink ? [progressSink.filePath] : []];
-    const sideChannelBindings = runRequest.sandbox === "workspace-write" ? await Promise.all(sideChannelFiles.map((file) => pinWorkspacePath(authorizedRoot, path26.dirname(file)))) : [];
+    const sideChannelBindings = runRequest.sandbox === "workspace-write" ? await Promise.all(sideChannelFiles.map((file) => pinWorkspacePath(authorizedRoot, path27.dirname(file)))) : [];
     if (managed) {
       await Promise.all([
         validateManagedRunDirectory(managed, "scratch", [authorizedRoot]),
@@ -48492,9 +48543,22 @@ async function deliverMessageViaCodexExec(opts) {
       ...gitCheckoutScope ? { managedGitCheckoutScope: gitCheckoutScope } : {}
     });
   }
-  let sideChannelActions = [];
+  let actionResults = [];
   try {
-    sideChannelActions = (await actionChannel.read()).actions;
+    const { actions } = await actionChannel.read();
+    if (actions.length > 0) actionResults = await dispatchCodexExecActions({
+      opts,
+      message,
+      actions,
+      parentSessionId: result.sessionId ?? usedResumeSessionId ?? null,
+      workspaceProject: workspace,
+      explicitWorkspaceProject: selector !== void 0,
+      model: sessionModel ?? opts.modelOverride ?? appConfig.codexExecModel,
+      continuationPermitted,
+      managed,
+      onManagedArtifact,
+      cronImages
+    });
   } catch (err) {
     err.stdoutTail ??= result.text;
     throw err;
@@ -48505,19 +48569,7 @@ async function deliverMessageViaCodexExec(opts) {
   let suppressVisibleReply = false;
   let continuationCreated = false;
   let continuationFailure;
-  if (sideChannelActions.length > 0) {
-    const actionResults = await dispatchCodexExecActions({
-      opts,
-      message,
-      actions: sideChannelActions,
-      parentSessionId: result.sessionId ?? usedResumeSessionId ?? null,
-      workspaceProject: workspace,
-      explicitWorkspaceProject: selector !== void 0,
-      model: sessionModel ?? opts.modelOverride ?? appConfig.codexExecModel,
-      continuationPermitted,
-      managed,
-      onManagedArtifact
-    });
+  if (actionResults.length > 0) {
     opts.onActionResults?.(actionResults);
     const continuation = actionResults.find(
       (actionResult) => actionResult.ok && actionResult.action === "create_continuation_job" && actionResult.continuation
@@ -48655,7 +48707,7 @@ ${continuationFailure.message}`;
 async function dispatchCodexExecActions(input) {
   const blocked2 = new Set(input.opts.actionPolicy?.blockedActionTypes ?? []);
   if (input.managed?.git) blocked2.add("run_local_cli_tool");
-  const allowedActions = input.actions.filter((action) => action.type !== "register_artifact" && !blocked2.has(action.type));
+  const allowedActions = input.actions.filter((action) => action.type !== "register_artifact" && action.type !== "register_cron_image" && !blocked2.has(action.type));
   const allowedResults = input.opts.actionDispatcher && allowedActions.length > 0 ? await input.opts.actionDispatcher.execute({
     message: input.message,
     actions: allowedActions,
@@ -48667,6 +48719,7 @@ async function dispatchCodexExecActions(input) {
   }) : [];
   let allowedIndex = 0;
   const registered = /* @__PURE__ */ new Set();
+  const registeredImages2 = /* @__PURE__ */ new Set();
   const results = [];
   for (const action of input.actions) {
     if (blocked2.has(action.type)) {
@@ -48675,6 +48728,22 @@ async function dispatchCodexExecActions(input) {
         action: action.type,
         message: input.managed?.git && action.type === "run_local_cli_tool" ? "Host CLI tools cannot run inside the isolated Git checkout sandbox." : input.opts.actionPolicy?.reason ?? `${action.type} is unavailable for this turn.`
       });
+    } else if (action.type === "register_cron_image") {
+      let ok = false;
+      try {
+        if (!input.cronImages || !input.opts.onCronImage) throw new Error("Cron image registration unavailable.");
+        if (!registeredImages2.has(action.name)) {
+          if (registeredImages2.size >= CRON_IMAGE_MAX_COUNT) throw new Error("Too many Cron images.");
+          input.opts.abortSignal?.throwIfAborted();
+          const image = await input.cronImages.read(action.name);
+          input.opts.abortSignal?.throwIfAborted();
+          input.opts.onCronImage(image);
+          registeredImages2.add(action.name);
+        }
+        ok = true;
+      } catch {
+      }
+      results.push({ action: action.type, ok, message: ok ? "Registered Cron image for delivery." : "Cron image registration failed." });
     } else if (action.type === "register_artifact") {
       const { managed, opts } = input;
       let ok = false;
@@ -50298,15 +50367,15 @@ async function startChannelServices(options) {
 
 // src/continuation/runtime.ts
 import { randomBytes as randomBytes9 } from "node:crypto";
-import fs26 from "node:fs/promises";
+import fs27 from "node:fs/promises";
 import os3 from "node:os";
-import path33 from "node:path";
+import path34 from "node:path";
 
 // src/continuation/artifact-store.ts
 import { createHash as createHash14, randomBytes as randomBytes5 } from "node:crypto";
 import { constants } from "node:fs";
-import fs21 from "node:fs/promises";
-import path27 from "node:path";
+import fs22 from "node:fs/promises";
+import path28 from "node:path";
 var REDACTION_QUARANTINE_PREFIX = ".redacting-";
 var ACTIVE_REDACTION_QUARANTINES = /* @__PURE__ */ new Set();
 var LEGACY_QUARANTINE_GRACE_MS = 3e4;
@@ -50315,7 +50384,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     this.maxBytes = maxBytes2;
     this.maxEntries = maxEntries;
     this.maxDepth = maxDepth;
-    this.rootDir = path27.resolve(rootDir);
+    this.rootDir = path28.resolve(rootDir);
   }
   maxBytes;
   maxEntries;
@@ -50323,31 +50392,31 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
   rootDir;
   managedJob;
   forManagedJob(jobId, binding, revalidate, stageJournal) {
-    const store = new _ContinuationArtifactStore(path27.dirname(binding.directory), this.maxBytes, this.maxEntries, this.maxDepth);
+    const store = new _ContinuationArtifactStore(path28.dirname(binding.directory), this.maxBytes, this.maxEntries, this.maxDepth);
     store.managedJob = { jobId, binding, revalidate, stageJournal };
     return store;
   }
   async ensureRoot() {
-    await fs21.mkdir(this.rootDir, { recursive: true, mode: 448 });
+    await fs22.mkdir(this.rootDir, { recursive: true, mode: 448 });
     await assertRealDirectory(this.rootDir);
-    await fs21.chmod(this.rootDir, 448);
+    await fs22.chmod(this.rootDir, 448);
   }
   async ensure(jobId) {
     if (this.managedJob) return this.checkDirectory(jobId);
     await this.ensureRoot();
     const directory = this.jobDirectory(jobId);
-    await fs21.mkdir(directory, { recursive: true, mode: 448 });
+    await fs22.mkdir(directory, { recursive: true, mode: 448 });
     await assertRealDirectory(directory);
-    await fs21.chmod(directory, 448);
+    await fs22.chmod(directory, 448);
     return directory;
   }
   resolve(jobId, relativePath) {
-    if (!relativePath || path27.isAbsolute(relativePath)) {
+    if (!relativePath || path28.isAbsolute(relativePath)) {
       throw new Error("Continuation artifact path must be relative.");
     }
     const directory = this.jobDirectory(jobId);
-    const resolved = path27.resolve(directory, relativePath);
-    if (resolved !== directory && !resolved.startsWith(`${directory}${path27.sep}`)) {
+    const resolved = path28.resolve(directory, relativePath);
+    if (resolved !== directory && !resolved.startsWith(`${directory}${path28.sep}`)) {
       throw new Error("Continuation artifact path resolves outside job directory.");
     }
     return resolved;
@@ -50364,7 +50433,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
       }
       let handle;
       try {
-        handle = await fs21.opendir(current);
+        handle = await fs22.opendir(current);
       } catch (err) {
         if (err?.code === "ENOENT") return;
         throw err;
@@ -50376,8 +50445,8 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
             `Continuation artifact entry limit exceeded for ${jobId}: ${totalEntries} > ${this.maxEntries}.`
           );
         }
-        const entryPath = path27.join(current, entry.name);
-        const metadata = await fs21.lstat(entryPath).catch((error) => {
+        const entryPath = path28.join(current, entry.name);
+        const metadata = await fs22.lstat(entryPath).catch((error) => {
           if (error.code === "ENOENT") return null;
           throw error;
         });
@@ -50407,7 +50476,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     const seen = /* @__PURE__ */ new Set();
     for (const reference of references) {
       const resolved = this.resolve(jobId, reference);
-      const metadata = await fs21.lstat(resolved).catch((error) => {
+      const metadata = await fs22.lstat(resolved).catch((error) => {
         if (error.code === "ENOENT") {
           throw new Error(`Continuation artifact does not exist: ${reference}`);
         }
@@ -50416,7 +50485,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
       if (metadata.isSymbolicLink() || !metadata.isFile()) {
         throw new Error(`Continuation artifact is not a regular file: ${reference}`);
       }
-      const normalized = path27.relative(directory, resolved).split(path27.sep).join("/");
+      const normalized = path28.relative(directory, resolved).split(path28.sep).join("/");
       if (!seen.has(normalized)) {
         seen.add(normalized);
         canonical.push(normalized);
@@ -50426,7 +50495,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     return canonical;
   }
   async readArtifact(jobId, relativePath, expectedSha256) {
-    if (!this.managedJob) return fs21.readFile(this.resolve(jobId, relativePath));
+    if (!this.managedJob) return fs22.readFile(this.resolve(jobId, relativePath));
     this.jobDirectory(jobId);
     const { content } = await readManagedArtifact({
       binding: this.managedJob.binding,
@@ -50476,9 +50545,9 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
           });
         } else {
           const target = targetStore.resolve(targetJobId, reference);
-          await fs21.mkdir(path27.dirname(target), { recursive: true, mode: 448 });
-          await fs21.copyFile(this.resolve(sourceJobId, reference), target, constants.COPYFILE_EXCL);
-          await fs21.chmod(target, 384);
+          await fs22.mkdir(path28.dirname(target), { recursive: true, mode: 448 });
+          await fs22.copyFile(this.resolve(sourceJobId, reference), target, constants.COPYFILE_EXCL);
+          await fs22.chmod(target, 384);
         }
         const sha2562 = createHash14("sha256").update(await targetStore.readArtifact(targetJobId, reference, expected)).digest("hex");
         if (sha2562 !== expected) {
@@ -50494,7 +50563,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     }
   }
   async remove(jobId) {
-    await fs21.rm(this.jobDirectory(jobId), { recursive: true, force: true });
+    await fs22.rm(this.jobDirectory(jobId), { recursive: true, force: true });
   }
   async quarantine(jobId) {
     await this.ensureRoot();
@@ -50503,7 +50572,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     const destination = this.quarantineDirectory(jobId, token);
     let sourceMetadata;
     try {
-      sourceMetadata = await fs21.lstat(source);
+      sourceMetadata = await fs22.lstat(source);
     } catch (error) {
       if (error?.code === "ENOENT") return null;
       throw error;
@@ -50511,13 +50580,13 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isDirectory()) {
       throw new Error("Continuation artifact quarantine source is not a real directory.");
     }
-    const quarantineName = path27.basename(destination);
+    const quarantineName = path28.basename(destination);
     ACTIVE_REDACTION_QUARANTINES.add(quarantineName);
     try {
-      await fs21.rename(source, destination);
-      const moved = await fs21.lstat(destination);
+      await fs22.rename(source, destination);
+      const moved = await fs22.lstat(destination);
       if (moved.dev !== sourceMetadata.dev || moved.ino !== sourceMetadata.ino) {
-        await fs21.rename(destination, source).catch(() => {
+        await fs22.rename(destination, source).catch(() => {
         });
         throw new Error("Continuation artifact quarantine identity changed during rename.");
       }
@@ -50530,9 +50599,9 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
   async restoreQuarantine(jobId, token) {
     const source = this.quarantineDirectory(jobId, token);
     try {
-      await fs21.rename(source, this.jobDirectory(jobId));
+      await fs22.rename(source, this.jobDirectory(jobId));
     } finally {
-      ACTIVE_REDACTION_QUARANTINES.delete(path27.basename(source));
+      ACTIVE_REDACTION_QUARANTINES.delete(path28.basename(source));
     }
   }
   async discardQuarantine(jobId, token) {
@@ -50540,24 +50609,24 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     try {
       await removeArtifactTree(source);
     } finally {
-      ACTIVE_REDACTION_QUARANTINES.delete(path27.basename(source));
+      ACTIVE_REDACTION_QUARANTINES.delete(path28.basename(source));
     }
   }
   async cleanupOrphans(jobIds, nowMs = Date.now(), isJobKnown, withJobLock) {
     await this.ensureRoot();
-    const entries = await fs21.readdir(this.rootDir, { withFileTypes: true });
+    const entries = await fs22.readdir(this.rootDir, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       const quarantine = parseRedactionQuarantine(entry.name);
       if (!quarantine) continue;
-      const candidate = path27.join(this.rootDir, entry.name);
+      const candidate = path28.join(this.rootDir, entry.name);
       const reconcile = async () => {
         const shouldRestore = isJobKnown ? await isJobKnown(quarantine.jobId) : jobIds.has(quarantine.jobId);
         if (!shouldRestore) {
           await removeArtifactTree(candidate);
           return;
         }
-        const candidateMetadata = await fs21.lstat(candidate).catch((error) => {
+        const candidateMetadata = await fs22.lstat(candidate).catch((error) => {
           if (error?.code === "ENOENT") return null;
           throw error;
         });
@@ -50571,7 +50640,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
         );
         if (ownerIsActive && (quarantine.ownerPid !== process.pid || ACTIVE_REDACTION_QUARANTINES.has(entry.name))) return;
         try {
-          await fs21.rename(candidate, this.jobDirectory(quarantine.jobId));
+          await fs22.rename(candidate, this.jobDirectory(quarantine.jobId));
         } catch (error) {
           const code = error?.code;
           if (!["EEXIST", "ENOENT", "EACCES"].includes(code ?? "") || await pathExists(candidate) || !await isRestoredDirectory(this.jobDirectory(quarantine.jobId))) throw error;
@@ -50600,8 +50669,8 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
       if (jobId !== this.managedJob.jobId) throw new Error("Managed artifact store belongs to a different run.");
       return this.managedJob.binding.directory;
     }
-    const resolved = path27.resolve(this.rootDir, jobId);
-    if (!resolved.startsWith(`${this.rootDir}${path27.sep}`)) {
+    const resolved = path28.resolve(this.rootDir, jobId);
+    if (!resolved.startsWith(`${this.rootDir}${path28.sep}`)) {
       throw new Error("Continuation artifact job directory escapes the artifact root.");
     }
     return resolved;
@@ -50611,7 +50680,7 @@ var ContinuationArtifactStore = class _ContinuationArtifactStore {
     if (!/^[1-9]\d*\.[1-9]\d*(?:\.[1-9]\d*)?-[a-f0-9]{16}$/.test(token)) {
       throw new Error("Continuation artifact quarantine token is invalid.");
     }
-    return path27.join(this.rootDir, `${REDACTION_QUARANTINE_PREFIX}${jobId}-${token}`);
+    return path28.join(this.rootDir, `${REDACTION_QUARANTINE_PREFIX}${jobId}-${token}`);
   }
 };
 function parseRedactionQuarantine(name) {
@@ -50627,7 +50696,7 @@ function parseRedactionQuarantine(name) {
   return { jobId: match[1], ownerPid, ownerStartedAt, createdAt };
 }
 async function removeArtifactTree(directory) {
-  const metadata = await fs21.lstat(directory).catch((error) => {
+  const metadata = await fs22.lstat(directory).catch((error) => {
     if (error.code === "ENOENT") return null;
     throw error;
   });
@@ -50635,17 +50704,17 @@ async function removeArtifactTree(directory) {
   if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
     throw new Error(`Refusing to remove non-directory continuation artifact tree: ${directory}`);
   }
-  await fs21.rm(directory, { recursive: true });
+  await fs22.rm(directory, { recursive: true });
 }
 async function assertRealDirectory(directory) {
-  const metadata = await fs21.lstat(directory);
+  const metadata = await fs22.lstat(directory);
   if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
     throw new Error(`Continuation artifact path is not a real directory: ${directory}`);
   }
 }
 async function isRestoredDirectory(directory) {
   try {
-    const metadata = await fs21.lstat(directory);
+    const metadata = await fs22.lstat(directory);
     return metadata.isDirectory() && !metadata.isSymbolicLink();
   } catch {
     return false;
@@ -50653,7 +50722,7 @@ async function isRestoredDirectory(directory) {
 }
 async function pathExists(target) {
   try {
-    await fs21.lstat(target);
+    await fs22.lstat(target);
     return true;
   } catch (error) {
     if (error?.code === "ENOENT") return false;
@@ -50664,8 +50733,8 @@ async function pathExists(target) {
 // src/continuation/input-store.ts
 import { createHash as createHash15, randomBytes as randomBytes6 } from "node:crypto";
 import { constants as constants2, createWriteStream as createWriteStream3 } from "node:fs";
-import fs22 from "node:fs/promises";
-import path28 from "node:path";
+import fs23 from "node:fs/promises";
+import path29 from "node:path";
 import { Transform } from "node:stream";
 import { pipeline as pipeline2 } from "node:stream/promises";
 var InvalidManagedInputError = class extends Error {
@@ -50695,21 +50764,21 @@ var ContinuationInputStore = class {
   maxTotalBytes;
   orphanAgeMs;
   constructor(rootDir, options = {}) {
-    this.rootDir = path28.resolve(rootDir);
+    this.rootDir = path29.resolve(rootDir);
     this.maxFiles = options.maxFiles ?? CONTINUATION_LIMITS.inputFileCount;
     this.maxFileBytes = options.maxFileBytes ?? CONTINUATION_LIMITS.inputBytesPerFile;
     this.maxTotalBytes = options.maxTotalBytes ?? CONTINUATION_LIMITS.managedInputBytesPerJob;
     this.orphanAgeMs = options.orphanAgeMs ?? DEFAULT_ORPHAN_AGE_MS;
   }
   async ensureRoot() {
-    await fs22.mkdir(this.rootDir, { recursive: true, mode: 448 });
+    await fs23.mkdir(this.rootDir, { recursive: true, mode: 448 });
     await assertDirectory(this.rootDir);
-    await fs22.chmod(this.rootDir, 448);
+    await fs23.chmod(this.rootDir, 448);
   }
   async withCreationLock(jobId, operation, { wait = true } = {}) {
     assertJobId(jobId);
     await this.ensureRoot();
-    const lockDirectory = path28.join(this.rootDir, `${CREATION_LOCK_PREFIX}${jobId}`);
+    const lockDirectory = path29.join(this.rootDir, `${CREATION_LOCK_PREFIX}${jobId}`);
     const deadline = Date.now() + CREATION_LOCK_WAIT_MS;
     let ownerNonce;
     let attemptedReclaim = false;
@@ -50723,7 +50792,7 @@ var ContinuationInputStore = class {
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       try {
-        await fs22.writeFile(lockDirectory, `${JSON.stringify(owner)}
+        await fs23.writeFile(lockDirectory, `${JSON.stringify(owner)}
 `, {
           mode: 384,
           flag: "wx"
@@ -50792,11 +50861,11 @@ var ContinuationInputStore = class {
     this.validateSources(sources);
     await this.ensureRoot();
     const finalDirectory = this.jobDirectory(jobId);
-    const stagingDirectory = path28.join(
+    const stagingDirectory = path29.join(
       this.rootDir,
       `.staging-${jobId}-${process.pid}-${randomBytes6(8).toString("hex")}`
     );
-    await fs22.mkdir(stagingDirectory, { mode: 448 });
+    await fs23.mkdir(stagingDirectory, { mode: 448 });
     let installed = false;
     try {
       const artifacts = [];
@@ -50807,7 +50876,7 @@ var ContinuationInputStore = class {
         const relativePath = neutralInputFileName(id, source.fileName);
         const copied = await copyRegularFile(
           source.sourcePath,
-          path28.join(stagingDirectory, relativePath),
+          path29.join(stagingDirectory, relativePath),
           this.maxFileBytes
         );
         if (source.expectedSizeBytes !== void 0 && copied.sizeBytes !== source.expectedSizeBytes) {
@@ -50830,14 +50899,14 @@ var ContinuationInputStore = class {
         });
       }
       const manifest = { version: 1, jobId, requestFingerprint, inputs: artifacts };
-      const manifestPath = path28.join(stagingDirectory, MANIFEST_FILE);
-      await fs22.writeFile(manifestPath, `${JSON.stringify(manifest)}
+      const manifestPath = path29.join(stagingDirectory, MANIFEST_FILE);
+      await fs23.writeFile(manifestPath, `${JSON.stringify(manifest)}
 `, { mode: 384, flag: "wx" });
       for (const artifact of artifacts) {
-        await fs22.chmod(path28.join(stagingDirectory, artifact.relativePath), 256);
+        await fs23.chmod(path29.join(stagingDirectory, artifact.relativePath), 256);
       }
-      await fs22.chmod(manifestPath, 256);
-      await fs22.chmod(stagingDirectory, 320);
+      await fs23.chmod(manifestPath, 256);
+      await fs23.chmod(stagingDirectory, 320);
       const existing = await this.readManifestIfPresent(finalDirectory, jobId);
       if (existing) {
         assertEquivalentManifest(existing, manifest);
@@ -50845,7 +50914,7 @@ var ContinuationInputStore = class {
         return { artifacts: existing.inputs, installed: false };
       }
       try {
-        await fs22.rename(stagingDirectory, finalDirectory);
+        await fs23.rename(stagingDirectory, finalDirectory);
         installed = true;
         return { artifacts, installed: true };
       } catch (error) {
@@ -50917,11 +50986,11 @@ var ContinuationInputStore = class {
   }
   resolve(jobId, relativePath) {
     const directory = this.jobDirectory(jobId);
-    if (!relativePath || path28.isAbsolute(relativePath)) {
+    if (!relativePath || path29.isAbsolute(relativePath)) {
       throw new Error("Continuation input path must be relative.");
     }
-    const resolved = path28.resolve(directory, relativePath);
-    if (resolved !== directory && !resolved.startsWith(`${directory}${path28.sep}`)) {
+    const resolved = path29.resolve(directory, relativePath);
+    if (resolved !== directory && !resolved.startsWith(`${directory}${path29.sep}`)) {
       throw new Error("Continuation input path resolves outside its managed directory.");
     }
     return resolved;
@@ -50935,7 +51004,7 @@ var ContinuationInputStore = class {
     const destination = this.quarantineDirectory(jobId, token);
     let metadata;
     try {
-      metadata = await fs22.lstat(source);
+      metadata = await fs23.lstat(source);
     } catch (error) {
       if (error?.code === "ENOENT") return null;
       throw error;
@@ -50943,19 +51012,19 @@ var ContinuationInputStore = class {
     if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
       throw new Error("Continuation input path is not a real directory.");
     }
-    const quarantineName = path28.basename(destination);
+    const quarantineName = path29.basename(destination);
     ACTIVE_REDACTION_QUARANTINES2.add(quarantineName);
     try {
-      await fs22.rename(source, destination);
+      await fs23.rename(source, destination);
     } catch (error) {
       ACTIVE_REDACTION_QUARANTINES2.delete(quarantineName);
       if (error?.code === "ENOENT") return null;
       throw error;
     }
     try {
-      const moved = await fs22.lstat(destination);
+      const moved = await fs23.lstat(destination);
       if (moved.dev !== metadata.dev || moved.ino !== metadata.ino) {
-        await fs22.rename(destination, source).catch(() => {
+        await fs23.rename(destination, source).catch(() => {
         });
         throw new Error("Continuation input quarantine identity changed during rename.");
       }
@@ -50968,9 +51037,9 @@ var ContinuationInputStore = class {
   async restoreQuarantine(jobId, token) {
     const source = this.quarantineDirectory(jobId, token);
     try {
-      await fs22.rename(source, this.jobDirectory(jobId));
+      await fs23.rename(source, this.jobDirectory(jobId));
     } finally {
-      ACTIVE_REDACTION_QUARANTINES2.delete(path28.basename(source));
+      ACTIVE_REDACTION_QUARANTINES2.delete(path29.basename(source));
     }
   }
   async discardQuarantine(jobId, token) {
@@ -50978,18 +51047,18 @@ var ContinuationInputStore = class {
     try {
       await removeManagedTree(source);
     } finally {
-      ACTIVE_REDACTION_QUARANTINES2.delete(path28.basename(source));
+      ACTIVE_REDACTION_QUARANTINES2.delete(path29.basename(source));
     }
   }
   async cleanupOrphans(jobIds, nowMs = Date.now(), isJobKnown, withJobLock = (jobId, operation) => this.withCreationLock(jobId, operation)) {
     await this.ensureRoot();
-    const entries = await fs22.readdir(this.rootDir, { withFileTypes: true });
+    const entries = await fs23.readdir(this.rootDir, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isFile() && !entry.isDirectory() || entry.isSymbolicLink()) continue;
       const reclaim = parseCreationReclaim(entry.name);
       if (!reclaim) continue;
-      const candidate = path28.join(this.rootDir, entry.name);
-      const metadata = await fs22.lstat(candidate).catch((error) => {
+      const candidate = path29.join(this.rootDir, entry.name);
+      const metadata = await fs23.lstat(candidate).catch((error) => {
         if (error.code === "ENOENT") return null;
         throw error;
       });
@@ -50999,7 +51068,7 @@ var ContinuationInputStore = class {
     const liveCreationJobs = /* @__PURE__ */ new Set();
     for (const entry of entries) {
       if (!entry.name.startsWith(CREATION_LOCK_PREFIX)) continue;
-      const lockDirectory = path28.join(this.rootDir, entry.name);
+      const lockDirectory = path29.join(this.rootDir, entry.name);
       const jobId = entry.name.slice(CREATION_LOCK_PREFIX.length);
       if (!await tryReclaimCreationLock(lockDirectory, this.rootDir)) {
         liveCreationJobs.add(jobId);
@@ -51009,14 +51078,14 @@ var ContinuationInputStore = class {
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
       const redactionQuarantine = parseRedactionQuarantine2(entry.name);
       if (redactionQuarantine) {
-        const candidate2 = path28.join(this.rootDir, entry.name);
+        const candidate2 = path29.join(this.rootDir, entry.name);
         await withJobLock(redactionQuarantine.jobId, async () => {
           const shouldRestore = isJobKnown ? await isJobKnown(redactionQuarantine.jobId) : jobIds.has(redactionQuarantine.jobId);
           if (!shouldRestore) {
             await removeManagedTree(candidate2);
             return;
           }
-          const candidateMetadata = await fs22.lstat(candidate2).catch((error) => {
+          const candidateMetadata = await fs23.lstat(candidate2).catch((error) => {
             if (error?.code === "ENOENT") return null;
             throw error;
           });
@@ -51030,7 +51099,7 @@ var ContinuationInputStore = class {
           );
           if (ownerIsActive && (redactionQuarantine.ownerPid !== process.pid || ACTIVE_REDACTION_QUARANTINES2.has(entry.name))) return;
           try {
-            await fs22.rename(candidate2, this.jobDirectory(redactionQuarantine.jobId));
+            await fs23.rename(candidate2, this.jobDirectory(redactionQuarantine.jobId));
           } catch (error) {
             const code = error?.code;
             if (!["EEXIST", "ENOENT", "EACCES"].includes(code ?? "") || await pathExists2(candidate2) || !await isRestoredDirectory2(this.jobDirectory(redactionQuarantine.jobId))) throw error;
@@ -51043,7 +51112,7 @@ var ContinuationInputStore = class {
       if (!isStaging && jobIds.has(entry.name)) continue;
       if (!isStaging && liveCreationJobs.has(entry.name)) continue;
       if (isStaging && [...liveCreationJobs].some((jobId) => entry.name.startsWith(`.staging-${jobId}-`))) continue;
-      const candidate = path28.join(this.rootDir, entry.name);
+      const candidate = path29.join(this.rootDir, entry.name);
       if (!isStaging && isValidJobId(entry.name)) {
         await withJobLock(entry.name, async () => {
           if (jobIds.has(entry.name) || await isJobKnown?.(entry.name)) return;
@@ -51063,7 +51132,7 @@ var ContinuationInputStore = class {
         throw new Error("Continuation input kind is invalid.");
       }
       validateFileName(source.fileName);
-      if (!path28.isAbsolute(source.sourcePath)) {
+      if (!path29.isAbsolute(source.sourcePath)) {
         throw new Error("Continuation input source path must be absolute and server-admitted.");
       }
       if (source.expectedSha256 !== void 0 && !/^[a-f0-9]{64}$/.test(source.expectedSha256)) {
@@ -51076,8 +51145,8 @@ var ContinuationInputStore = class {
   }
   jobDirectory(jobId) {
     assertJobId(jobId);
-    const resolved = path28.resolve(this.rootDir, jobId);
-    if (!resolved.startsWith(`${this.rootDir}${path28.sep}`)) {
+    const resolved = path29.resolve(this.rootDir, jobId);
+    if (!resolved.startsWith(`${this.rootDir}${path29.sep}`)) {
       throw new Error("Continuation input job directory escapes the input root.");
     }
     return resolved;
@@ -51087,12 +51156,12 @@ var ContinuationInputStore = class {
     if (!/^[1-9]\d*\.[1-9]\d*(?:\.[1-9]\d*)?-[a-f0-9]{16}$/.test(token)) {
       throw new Error("Continuation input quarantine token is invalid.");
     }
-    return path28.join(this.rootDir, `${REDACTION_QUARANTINE_PREFIX2}${jobId}-${token}`);
+    return path29.join(this.rootDir, `${REDACTION_QUARANTINE_PREFIX2}${jobId}-${token}`);
   }
   async readManifestIfPresent(directory, jobId) {
     try {
       await assertDirectory(directory);
-      const parsed = JSON.parse(await fs22.readFile(path28.join(directory, MANIFEST_FILE), "utf8"));
+      const parsed = JSON.parse(await fs23.readFile(path29.join(directory, MANIFEST_FILE), "utf8"));
       if (parsed.version !== 1 || parsed.jobId !== jobId || typeof parsed.requestFingerprint !== "string" || !Array.isArray(parsed.inputs)) {
         throw new Error("Continuation input manifest is invalid.");
       }
@@ -51113,11 +51182,11 @@ var ContinuationInputStore = class {
   }
 };
 async function copyRegularFile(sourcePath, destinationPath, maxFileBytes) {
-  const pathMetadata = await fs22.lstat(sourcePath);
+  const pathMetadata = await fs23.lstat(sourcePath);
   if (pathMetadata.isSymbolicLink() || !pathMetadata.isFile()) {
     throw new Error("Continuation input source must be a regular file.");
   }
-  const source = await fs22.open(
+  const source = await fs23.open(
     sourcePath,
     constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
   );
@@ -51156,7 +51225,7 @@ async function copyRegularFile(sourcePath, destinationPath, maxFileBytes) {
 }
 async function lstatForVerification(filePath) {
   try {
-    return await fs22.lstat(filePath);
+    return await fs23.lstat(filePath);
   } catch (error) {
     if (error?.code === "ENOENT") return null;
     throw error;
@@ -51164,7 +51233,7 @@ async function lstatForVerification(filePath) {
 }
 async function sha256File(filePath) {
   const digest2 = createHash15("sha256");
-  const file = await fs22.open(
+  const file = await fs23.open(
     filePath,
     constants2.O_RDONLY | constants2.O_NOFOLLOW | constants2.O_NONBLOCK
   );
@@ -51179,12 +51248,12 @@ async function sha256File(filePath) {
   }
 }
 function validateFileName(fileName) {
-  if (!fileName || fileName.length > 120 || fileName === "." || fileName === ".." || fileName === MANIFEST_FILE || fileName.includes("/") || fileName.includes("\\") || fileName.includes("\0") || path28.basename(fileName) !== fileName) {
+  if (!fileName || fileName.length > 120 || fileName === "." || fileName === ".." || fileName === MANIFEST_FILE || fileName.includes("/") || fileName.includes("\\") || fileName.includes("\0") || path29.basename(fileName) !== fileName) {
     throw new Error("Continuation input file name is invalid.");
   }
 }
 function neutralInputFileName(id, originalFileName) {
-  const extension = path28.extname(originalFileName).toLowerCase();
+  const extension = path29.extname(originalFileName).toLowerCase();
   return /^\.[a-z0-9]{1,8}$/.test(extension) ? `${id}${extension}` : id;
 }
 function validateArtifact(artifact) {
@@ -51192,7 +51261,7 @@ function validateArtifact(artifact) {
     throw new Error("Continuation input artifact id is invalid.");
   }
   validateFileName(artifact.fileName);
-  if (!artifact.relativePath || path28.isAbsolute(artifact.relativePath)) {
+  if (!artifact.relativePath || path29.isAbsolute(artifact.relativePath)) {
     throw new Error("Continuation input artifact path is invalid.");
   }
   if (!/^[a-f0-9]{64}$/.test(artifact.sha256)) {
@@ -51203,7 +51272,7 @@ function validateArtifact(artifact) {
   }
 }
 async function assertDirectory(directory) {
-  const metadata = await fs22.lstat(directory);
+  const metadata = await fs23.lstat(directory);
   if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
     throw new Error(`Continuation input path is not a real directory: ${directory}`);
   }
@@ -51242,9 +51311,9 @@ function safeAdmissionError(error) {
 }
 async function readCreationOwner(lockDirectory) {
   try {
-    const metadata = await fs22.lstat(lockDirectory);
-    const ownerPath = metadata.isDirectory() ? path28.join(lockDirectory, "owner.json") : lockDirectory;
-    const parsed = JSON.parse(await fs22.readFile(ownerPath, "utf8"));
+    const metadata = await fs23.lstat(lockDirectory);
+    const ownerPath = metadata.isDirectory() ? path29.join(lockDirectory, "owner.json") : lockDirectory;
+    const parsed = JSON.parse(await fs23.readFile(ownerPath, "utf8"));
     if (!Number.isInteger(parsed.pid) || Number(parsed.pid) <= 0 || typeof parsed.createdAt !== "string") return null;
     const nonce = typeof parsed.nonce === "string" && /^[a-f0-9]{32}$/.test(parsed.nonce) ? parsed.nonce : null;
     const startedAt = Number(parsed.startedAt);
@@ -51262,7 +51331,7 @@ async function readCreationOwner(lockDirectory) {
 async function tryReclaimCreationLock(lockDirectory, rootDir) {
   let metadata;
   try {
-    metadata = await fs22.lstat(lockDirectory);
+    metadata = await fs23.lstat(lockDirectory);
   } catch (error) {
     if (error?.code === "ENOENT") return true;
     throw error;
@@ -51274,20 +51343,20 @@ async function tryReclaimCreationLock(lockDirectory, rootDir) {
   if (owner === null) {
     if (Date.now() - metadata.mtimeMs < OWNERLESS_LOCK_GRACE_MS) return false;
   } else if (await isCleanupProcessInstanceAlive(owner.pid, owner.startedAt, owner.linuxBirthToken)) return false;
-  const quarantine = path28.join(
+  const quarantine = path29.join(
     rootDir,
-    `${CREATION_RECLAIM_PREFIX}${path28.basename(lockDirectory)}-${process.pid}.${currentProcessStartedAt()}.${Date.now()}-${randomBytes6(8).toString("hex")}`
+    `${CREATION_RECLAIM_PREFIX}${path29.basename(lockDirectory)}-${process.pid}.${currentProcessStartedAt()}.${Date.now()}-${randomBytes6(8).toString("hex")}`
   );
   try {
-    await fs22.rename(lockDirectory, quarantine);
+    await fs23.rename(lockDirectory, quarantine);
   } catch (error) {
     if (error?.code === "ENOENT") return true;
     throw error;
   }
-  const moved = await fs22.lstat(quarantine);
+  const moved = await fs23.lstat(quarantine);
   if (moved.dev !== metadata.dev || moved.ino !== metadata.ino) {
     try {
-      await fs22.rename(quarantine, lockDirectory);
+      await fs23.rename(quarantine, lockDirectory);
     } catch (error) {
       throw new Error("Continuation creation lock changed during reclaim and could not be restored.", {
         cause: error
@@ -51299,11 +51368,11 @@ async function tryReclaimCreationLock(lockDirectory, rootDir) {
   return true;
 }
 async function hasCompetingCreationReclaim(rootDir, lockDirectory) {
-  const prefix = `${CREATION_RECLAIM_PREFIX}${path28.basename(lockDirectory)}-`;
-  for (const entry of await fs22.readdir(rootDir)) {
+  const prefix = `${CREATION_RECLAIM_PREFIX}${path29.basename(lockDirectory)}-`;
+  for (const entry of await fs23.readdir(rootDir)) {
     if (!entry.startsWith(prefix)) continue;
-    const candidate = path28.join(rootDir, entry);
-    const metadata = await fs22.lstat(candidate).catch((error) => {
+    const candidate = path29.join(rootDir, entry);
+    const metadata = await fs23.lstat(candidate).catch((error) => {
       if (error.code === "ENOENT") return null;
       throw error;
     });
@@ -51336,12 +51405,12 @@ async function releaseCreationLock(lockDirectory, rootDir, nonce) {
   if (owner?.nonce !== nonce) {
     throw new Error("Continuation creation lock ownership changed before release.");
   }
-  const releaseDirectory = path28.join(
+  const releaseDirectory = path29.join(
     rootDir,
-    `${CREATION_RECLAIM_PREFIX}release-${path28.basename(lockDirectory)}-${process.pid}.${currentProcessStartedAt()}.${Date.now()}-${nonce}`
+    `${CREATION_RECLAIM_PREFIX}release-${path29.basename(lockDirectory)}-${process.pid}.${currentProcessStartedAt()}.${Date.now()}-${nonce}`
   );
   try {
-    await fs22.rename(lockDirectory, releaseDirectory);
+    await fs23.rename(lockDirectory, releaseDirectory);
   } catch (error) {
     if (error?.code === "ENOENT") {
       throw new Error("Continuation creation lock disappeared before release.", { cause: error });
@@ -51351,7 +51420,7 @@ async function releaseCreationLock(lockDirectory, rootDir, nonce) {
   const movedOwner = await readCreationOwner(releaseDirectory);
   if (movedOwner?.nonce !== nonce) {
     try {
-      await fs22.rename(releaseDirectory, lockDirectory);
+      await fs23.rename(releaseDirectory, lockDirectory);
     } catch (error) {
       throw new Error("Continuation creation lock changed during release and could not be restored.", {
         cause: error
@@ -51386,33 +51455,33 @@ function parseRedactionQuarantine2(name) {
 async function removeManagedTree(target) {
   let metadata;
   try {
-    metadata = await fs22.lstat(target);
+    metadata = await fs23.lstat(target);
   } catch (error) {
     if (error?.code === "ENOENT") return;
     throw error;
   }
   if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
-    await fs22.rm(target, { force: true });
+    await fs23.rm(target, { force: true });
     return;
   }
   try {
-    await fs22.chmod(target, 448);
+    await fs23.chmod(target, 448);
   } catch (error) {
     if (error?.code === "ENOENT") return;
     throw error;
   }
   let entries;
   try {
-    entries = await fs22.readdir(target);
+    entries = await fs23.readdir(target);
   } catch (error) {
     if (error?.code === "ENOENT") return;
     throw error;
   }
   for (const entry of entries) {
-    const child = path28.join(target, entry);
+    const child = path29.join(target, entry);
     let childMetadata;
     try {
-      childMetadata = await fs22.lstat(child);
+      childMetadata = await fs23.lstat(child);
     } catch (error) {
       if (error?.code === "ENOENT") continue;
       throw error;
@@ -51422,24 +51491,24 @@ async function removeManagedTree(target) {
     } else {
       if (!childMetadata.isSymbolicLink()) {
         try {
-          await fs22.chmod(child, 384);
+          await fs23.chmod(child, 384);
         } catch (error) {
           if (error?.code === "ENOENT") continue;
           throw error;
         }
       }
-      await fs22.rm(child, { force: true });
+      await fs23.rm(child, { force: true });
     }
   }
   try {
-    await fs22.rmdir(target);
+    await fs23.rmdir(target);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
 }
 async function isRestoredDirectory2(directory) {
   try {
-    const metadata = await fs22.lstat(directory);
+    const metadata = await fs23.lstat(directory);
     return metadata.isDirectory() && !metadata.isSymbolicLink();
   } catch {
     return false;
@@ -51447,7 +51516,7 @@ async function isRestoredDirectory2(directory) {
 }
 async function pathExists2(target) {
   try {
-    await fs22.lstat(target);
+    await fs23.lstat(target);
     return true;
   } catch (error) {
     if (error?.code === "ENOENT") return false;
@@ -51455,7 +51524,7 @@ async function pathExists2(target) {
   }
 }
 async function removeAgedOrphan(candidate, nowMs, orphanAgeMs) {
-  const metadata = await fs22.stat(candidate).catch((error) => {
+  const metadata = await fs23.stat(candidate).catch((error) => {
     if (error?.code === "ENOENT") return null;
     throw error;
   });
@@ -53152,8 +53221,8 @@ function stringArray(value) {
 }
 
 // src/continuation/sqlite-repository.ts
-import fs25 from "node:fs/promises";
-import path32 from "node:path";
+import fs26 from "node:fs/promises";
+import path33 from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
 
 // src/continuation/progress-policy.ts
@@ -53238,7 +53307,7 @@ function materialProjection(checkpoint2) {
     completedStepIds: sorted(checkpoint2.completedStepIds),
     completedCriterionIds: sorted(checkpoint2.completedCriterionIds),
     completedDeliverableIds: sorted(checkpoint2.completedDeliverableIds),
-    artifacts: [...checkpoint2.artifacts].map(({ id, deliverableId, path: path39, sha256: sha2562 }) => ({ id, deliverableId, path: path39, sha256: sha2562 })).sort(compareId),
+    artifacts: [...checkpoint2.artifacts].map(({ id, deliverableId, path: path40, sha256: sha2562 }) => ({ id, deliverableId, path: path40, sha256: sha2562 })).sort(compareId),
     evidence: [...checkpoint2.evidence].map((entry) => ({
       id: entry.id,
       requirementId: entry.requirementId,
@@ -53475,11 +53544,12 @@ function requireEntitiesUnchanged(name, previous, candidate, add) {
 
 // src/durable-run/sqlite-repository.ts
 import { createHash as createHash20, randomBytes as randomBytes7 } from "node:crypto";
-import fs23 from "node:fs/promises";
-import path29 from "node:path";
+import fs24 from "node:fs/promises";
+import path30 from "node:path";
 
 // src/domain/durable-run.ts
 var DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES = 256 * 1024;
+var DURABLE_RUN_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 var DURABLE_RUN_WORKLOAD_JSON_MAX_DEPTH = 64;
 var DURABLE_RUN_DELIVERY_MAX_COUNT = 16;
 var DURABLE_RUN_ERROR_CODE_MAX_CHARS = 128;
@@ -53612,6 +53682,9 @@ function assertDurableRunDeliveryRequests(deliveriesInput, context) {
     deliveryKeys.add(delivery.idempotencyKey);
     serializeDurableRunJson(delivery.route, "delivery route");
     serializeDurableRunJson(delivery.payload, "delivery payload");
+    if (delivery.attachment !== void 0 && (!(delivery.attachment instanceof Uint8Array) || delivery.attachment.length === 0 || delivery.attachment.length > DURABLE_RUN_ATTACHMENT_MAX_BYTES)) {
+      throw new Error("Invalid durable run delivery attachment.");
+    }
   }
 }
 function serializeDurableRunJson(value, label, maxBytes2 = DURABLE_RUN_WORKLOAD_JSON_MAX_BYTES) {
@@ -53809,7 +53882,7 @@ function assertBoundedRequiredString(value, label, maxChars) {
 
 // src/durable-run/sqlite-migrations.ts
 import { createHash as createHash19 } from "node:crypto";
-var DURABLE_RUN_SCHEMA_VERSION = 11;
+var DURABLE_RUN_SCHEMA_VERSION = 12;
 var ASYNC_TASK_INPUT_VERSION = 1;
 var ASYNC_TASK_STATE_VERSION = 1;
 var CONTINUATION_COMPATIBILITY_VIEWS = [
@@ -53822,7 +53895,7 @@ var CONTINUATION_COMPATIBILITY_VIEWS = [
 var LEGACY_CONTINUATION_COMPATIBILITY_TRIGGERS = CONTINUATION_COMPATIBILITY_VIEWS.flatMap(
   (view) => ["insert", "update", "delete"].map((operation) => `${view}_${operation}`)
 );
-function migrateSqliteToDurableV11(database) {
+function migrateSqliteToDurableSchema(database) {
   const version = scalarNumber(database, "PRAGMA user_version");
   if (version > DURABLE_RUN_SCHEMA_VERSION && version !== 70) {
     throw new Error(
@@ -53835,25 +53908,41 @@ function migrateSqliteToDurableV11(database) {
     assertDurableSchema(database);
     return;
   }
-  if (version !== 0 && version !== 70 && (version < 1 || version > 10)) {
+  if (version !== 0 && version !== 70 && (version < 1 || version > 11)) {
     throw new Error(`Unsupported continuation database schema version ${version}.`);
+  }
+  if (version === 11) {
+    hardenDurableRunConcurrency(database);
+    hardenDurableAttemptOwnership(database);
   }
   immediateTransaction(database, () => {
     const currentVersion = scalarNumber(database, "PRAGMA user_version");
     if (currentVersion === DURABLE_RUN_SCHEMA_VERSION) return;
     if (currentVersion === 0) {
       createDurableSchema(database);
-      database.exec(`PRAGMA user_version = ${DURABLE_RUN_SCHEMA_VERSION};`);
-      return;
-    }
-    if (currentVersion === 10) {
+    } else if (currentVersion === 10) {
       createCronMessageOriginSchema(database);
-    } else {
+    } else if (currentVersion !== 11) {
       migrateContinuationRows(database, currentVersion);
     }
+    createDurableOutboxAttachmentSchema(database);
     database.exec(`PRAGMA user_version = ${DURABLE_RUN_SCHEMA_VERSION};`);
   });
   assertDurableSchema(database);
+}
+function createDurableOutboxAttachmentSchema(database) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS durable_outbox_attachments (
+      outbox_id TEXT PRIMARY KEY REFERENCES durable_outbox(outbox_id) ON DELETE CASCADE,
+      bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND ${DURABLE_RUN_ATTACHMENT_MAX_BYTES})
+    ) STRICT;
+    CREATE TRIGGER IF NOT EXISTS durable_outbox_discard_terminal_attachment
+    AFTER UPDATE OF status ON durable_outbox
+    WHEN NEW.status IN ('sent', 'unknown', 'failed', 'superseded')
+    BEGIN
+      DELETE FROM durable_outbox_attachments WHERE outbox_id = NEW.outbox_id;
+    END;
+  `);
 }
 function installContinuationCompatibilitySchema(database) {
   immediateTransaction(database, () => {
@@ -55050,7 +55139,8 @@ function assertDurableSchema(database) {
     "durable_outbox",
     "durable_operation_receipts",
     "durable_interrupts",
-    "cron_message_origins"
+    "cron_message_origins",
+    "durable_outbox_attachments"
   ]) {
     if (!tableExists(database, table)) {
       throw new Error(`Durable Run schema is missing ${table}.`);
@@ -55205,16 +55295,16 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
     return new _SqliteDurableRunRepository(database, DEFAULT_DELIVERY_LEASE_MS, false);
   }
   static async open(options) {
-    const databasePath = path29.resolve(options.databasePath);
-    await fs23.mkdir(path29.dirname(databasePath), { recursive: true, mode: 448 });
-    await fs23.chmod(path29.dirname(databasePath), 448);
+    const databasePath = path30.resolve(options.databasePath);
+    await fs24.mkdir(path30.dirname(databasePath), { recursive: true, mode: 448 });
+    await fs24.chmod(path30.dirname(databasePath), 448);
     const { DatabaseSync: DatabaseSync2 } = await import("node:sqlite");
     const database = new DatabaseSync2(databasePath, {
       timeout: 5e3,
       enableForeignKeyConstraints: true
     });
     try {
-      await fs23.chmod(databasePath, 384);
+      await fs24.chmod(databasePath, 384);
       database.exec(`
         PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
@@ -55234,7 +55324,7 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
     }
   }
   async initialize() {
-    await retrySqliteBusy(() => migrateSqliteToDurableV11(this.database));
+    await retrySqliteBusy(() => migrateSqliteToDurableSchema(this.database));
   }
   getManagedWorkspaceStore() {
     return this.managedWorkspaceStore ??= new SqliteManagedWorkspaceStore(this.database);
@@ -55587,6 +55677,7 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
       }
       for (const delivery of deliveries) {
         const eventKey = delivery.eventKey ?? deliveryEventKey(delivery.kind, delivery.idempotencyKey);
+        const deliveryId = delivery.outboxId ?? outboxId(delivery.idempotencyKey);
         this.database.prepare(`
           INSERT INTO durable_outbox (
             outbox_id, run_id, event_key, kind, attempt_id, route_json,
@@ -55594,7 +55685,7 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
             attempt_count, next_attempt_at, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
         `).run(
-          delivery.outboxId ?? outboxId(delivery.idempotencyKey),
+          deliveryId,
           claim.run.runId,
           eventKey,
           delivery.kind,
@@ -55607,6 +55698,9 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
           delivery.createdAt ?? now,
           now
         );
+        if (delivery.attachment) this.database.prepare(`
+          INSERT INTO durable_outbox_attachments (outbox_id, bytes) VALUES (?, ?)
+        `).run(deliveryId, delivery.attachment);
       }
       return "committed";
     });
@@ -55751,6 +55845,15 @@ var SqliteDurableRunRepository = class _SqliteDurableRunRepository {
         ...recoveredFromExpiredLease ? { recoveredFromExpiredLease: true } : {}
       };
     });
+  }
+  async readDeliveryAttachment(claim, now) {
+    const row = this.database.prepare(`
+      SELECT a.bytes FROM durable_outbox_attachments a
+      JOIN durable_outbox o ON o.outbox_id = a.outbox_id
+      WHERE o.outbox_id = ? AND o.run_id = ? AND o.status = 'sending' AND o.worker_id = ?
+        AND o.attempt_count = ? AND o.lease_expires_at > ?
+    `).get(claim.outboxId, claim.runId, claim.workerId, claim.attemptCount, now);
+    return row?.bytes instanceof Uint8Array ? row.bytes : null;
   }
   async markDeliveryStarted(claim, now) {
     return this.transaction(() => {
@@ -57370,7 +57473,7 @@ function hasOnlyKeys(value, allowed) {
 
 // src/continuation/sqlite-codec.ts
 import { createHash as createHash21, randomBytes as randomBytes8 } from "node:crypto";
-import path30 from "node:path";
+import path31 from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 var PROGRESS_PAYLOAD_MAX_CHARS = 4e3;
 var MAX_RECOVERY_ATTEMPTS_PER_FINGERPRINT = 2;
@@ -58138,7 +58241,7 @@ function validatePermissionEnvelope(value, requireAbsoluteRoot2) {
     "managedWorkspaceRoots",
     "managedWorkspaceGit",
     "dependencySelections"
-  ]) || filesystem.workspaceProject !== void 0 && !workspaceProjectBindingSchema.safeParse(filesystem.workspaceProject).success || filesystem.managedWorkspaceRoots !== void 0 && (!filesystem.workspaceProject || !managedWorkspaceRootsSchema.safeParse(filesystem.managedWorkspaceRoots).success) || filesystem.managedWorkspaceGit !== void 0 && (!filesystem.managedWorkspaceRoots || !managedGitSelectionSchema.safeParse(filesystem.managedWorkspaceGit).success) || filesystem.dependencySelections !== void 0 && (!filesystem.managedWorkspaceRoots || !workspaceDependencySelectionsSchema.safeParse(filesystem.dependencySelections).success || !dependenciesMatchManagedGit(filesystem.dependencySelections, filesystem.managedWorkspaceGit)) || typeof filesystem.root !== "string" || requireAbsoluteRoot2 && !path30.isAbsolute(filesystem.root) || filesystem.mode !== "read-only" && filesystem.mode !== "workspace-write" || !Array.isArray(requestedPaths) || requestedPaths.length > CONTINUATION_LIMITS.requestedPathCount || !requestedPaths.every((requestedPath) => typeof requestedPath === "string" && path30.isAbsolute(requestedPath)) || !Array.isArray(envelope.hostTools) || !envelope.hostTools.every((tool) => typeof tool === "string" && tool.length > 0) || envelope.network !== "none" && envelope.network !== "enabled" || envelope.externalSideEffects !== "denied" && envelope.externalSideEffects !== "allowed" || !approval || !hasExactKeys(approval, ["mode"]) || approval.mode !== "never" && approval.mode !== "interactive") {
+  ]) || filesystem.workspaceProject !== void 0 && !workspaceProjectBindingSchema.safeParse(filesystem.workspaceProject).success || filesystem.managedWorkspaceRoots !== void 0 && (!filesystem.workspaceProject || !managedWorkspaceRootsSchema.safeParse(filesystem.managedWorkspaceRoots).success) || filesystem.managedWorkspaceGit !== void 0 && (!filesystem.managedWorkspaceRoots || !managedGitSelectionSchema.safeParse(filesystem.managedWorkspaceGit).success) || filesystem.dependencySelections !== void 0 && (!filesystem.managedWorkspaceRoots || !workspaceDependencySelectionsSchema.safeParse(filesystem.dependencySelections).success || !dependenciesMatchManagedGit(filesystem.dependencySelections, filesystem.managedWorkspaceGit)) || typeof filesystem.root !== "string" || requireAbsoluteRoot2 && !path31.isAbsolute(filesystem.root) || filesystem.mode !== "read-only" && filesystem.mode !== "workspace-write" || !Array.isArray(requestedPaths) || requestedPaths.length > CONTINUATION_LIMITS.requestedPathCount || !requestedPaths.every((requestedPath) => typeof requestedPath === "string" && path31.isAbsolute(requestedPath)) || !Array.isArray(envelope.hostTools) || !envelope.hostTools.every((tool) => typeof tool === "string" && tool.length > 0) || envelope.network !== "none" && envelope.network !== "enabled" || envelope.externalSideEffects !== "denied" && envelope.externalSideEffects !== "allowed" || !approval || !hasExactKeys(approval, ["mode"]) || approval.mode !== "never" && approval.mode !== "interactive") {
     throw new Error("Continuation permission envelope is invalid.");
   }
   if (envelope.profile === "bounded" && (envelope.network !== "none" || envelope.externalSideEffects !== "denied") || envelope.profile === "trusted_personal_workspace" && (requestedPaths.length === 0 || envelope.network !== "enabled" || envelope.externalSideEffects !== "allowed")) {
@@ -59032,20 +59135,20 @@ function staleClaimError(jobId) {
 }
 
 // src/continuation/sqlite-database.ts
-import fs24 from "node:fs/promises";
-import path31 from "node:path";
+import fs25 from "node:fs/promises";
+import path32 from "node:path";
 var ASYNC_TASK_FACTS_MIGRATION_VERSION = 70;
 async function openContinuationDatabase(databasePath) {
-  const resolvedPath = path31.resolve(databasePath);
-  await fs24.mkdir(path31.dirname(resolvedPath), { recursive: true, mode: 448 });
-  await fs24.chmod(path31.dirname(resolvedPath), 448);
+  const resolvedPath = path32.resolve(databasePath);
+  await fs25.mkdir(path32.dirname(resolvedPath), { recursive: true, mode: 448 });
+  await fs25.chmod(path32.dirname(resolvedPath), 448);
   const { DatabaseSync: DatabaseSync2 } = await import("node:sqlite");
   const database = new DatabaseSync2(resolvedPath, {
     timeout: 5e3,
     enableForeignKeyConstraints: true
   });
   try {
-    await fs24.chmod(resolvedPath, 384);
+    await fs25.chmod(resolvedPath, 384);
     return database;
   } catch (error) {
     database.close();
@@ -59066,7 +59169,7 @@ async function initializeContinuationDatabase(database) {
   await retrySqliteBusy2(() => database.exec("PRAGMA journal_mode = WAL;"), 5e3);
   database.exec("PRAGMA synchronous = NORMAL;");
   await retrySqliteBusy2(() => {
-    migrateSqliteToDurableV11(database);
+    migrateSqliteToDurableSchema(database);
     installContinuationCompatibilitySchema(database);
   }, 5e3);
   healthCheckContinuationDatabase(database);
@@ -59126,10 +59229,10 @@ var SqliteContinuationRepository = class _SqliteContinuationRepository {
   durableRuns;
   cronMessageOrigins;
   static async open(options) {
-    const databasePath = path32.resolve(options.databasePath);
+    const databasePath = path33.resolve(options.databasePath);
     const artifacts = options.artifactStore ?? new ContinuationArtifactStore(options.artifactsDir);
     const inputs = options.inputStore ?? new ContinuationInputStore(
-      options.inputsDir ?? path32.join(path32.dirname(path32.resolve(options.artifactsDir)), "inputs")
+      options.inputsDir ?? path33.join(path33.dirname(path33.resolve(options.artifactsDir)), "inputs")
     );
     const guard = await loadWorkspaceDependencyWriteGuard(
       options.managedWorkspacePolicy?.managedWorkspaceConfigPath ?? managedWorkspaceConfigPath,
@@ -59137,9 +59240,9 @@ var SqliteContinuationRepository = class _SqliteContinuationRepository {
     );
     if (guard) {
       if (!(inputs instanceof ContinuationInputStore)) throw new WorkspaceDependencyPolicyError("dependency_storage_unverifiable");
-      await guard.assertStorageDirectories([path32.dirname(databasePath), artifacts.rootDir, inputs.rootDir]);
+      await guard.assertStorageDirectories([path33.dirname(databasePath), artifacts.rootDir, inputs.rootDir]);
       for (const suffix of ["", "-wal", "-shm", "-journal"]) {
-        const info = await fs25.lstat(`${databasePath}${suffix}`, { bigint: true }).catch((error) => {
+        const info = await fs26.lstat(`${databasePath}${suffix}`, { bigint: true }).catch((error) => {
           if (error.code === "ENOENT") return void 0;
           throw error;
         });
@@ -61526,7 +61629,7 @@ async function createContinuationRuntime(options) {
     const storage = options.dryRun ? await createDryRunStorage(options.managedWorkspaceConfigPath ?? managedWorkspaceConfigPath) : {
       databasePath: options.databasePath,
       artifactsDir: options.artifactsDir,
-      inputsDir: path33.join(path33.dirname(options.artifactsDir), "inputs")
+      inputsDir: path34.join(path34.dirname(options.artifactsDir), "inputs")
     };
     cleanupTemporary = "cleanup" in storage ? storage.cleanup : void 0;
     repository = await (options.openRepository ?? defaultOpenRepository)({
@@ -61705,16 +61808,16 @@ async function defaultOpenRepository(options) {
 async function createDryRunStorage(configPath) {
   const guard = await loadWorkspaceDependencyWriteGuard(configPath, { allowMissingCachesForStorage: true });
   const leaf = `codex-lark-continuation-dry-run-${randomBytes9(12).toString("hex")}`;
-  const pinned = guard && await mkdirTemporaryInsidePinnedRoot(await guard.assertNewDirectory(path33.join(os3.tmpdir(), leaf)), leaf);
-  const root = pinned?.directory ?? await fs26.mkdtemp(path33.join(os3.tmpdir(), "codex-lark-continuation-dry-run-"));
+  const pinned = guard && await mkdirTemporaryInsidePinnedRoot(await guard.assertNewDirectory(path34.join(os3.tmpdir(), leaf)), leaf);
+  const root = pinned?.directory ?? await fs27.mkdtemp(path34.join(os3.tmpdir(), "codex-lark-continuation-dry-run-"));
   return {
     async cleanup() {
       if (pinned) await assertProtectedWorkspacePath(pinned, true);
-      await fs26.rm(root, { recursive: true, force: true });
+      await fs27.rm(root, { recursive: true, force: true });
     },
-    databasePath: path33.join(root, "jobs.sqlite"),
-    artifactsDir: path33.join(root, "artifacts"),
-    inputsDir: path33.join(root, "inputs")
+    databasePath: path34.join(root, "jobs.sqlite"),
+    artifactsDir: path34.join(root, "artifacts"),
+    inputsDir: path34.join(root, "inputs")
   };
 }
 function retentionCutoff(now, retentionDays) {
@@ -61959,7 +62062,7 @@ function persistedStateValidator(registrations) {
 }
 
 // src/cron/run-admission.ts
-import { createHash as createHash23 } from "node:crypto";
+import { createHash as createHash24 } from "node:crypto";
 
 // src/cron/contracts.ts
 var CRON_RUN_INPUT_VERSION = 1;
@@ -61972,6 +62075,14 @@ var cronArtifactPayloadSchema = external_exports.strictObject({
   index: external_exports.number().int().min(0).max(MANAGED_DELIVERY_MAX_FILES - 1),
   artifact: managedArtifactReferenceSchema
 });
+var cronImagePayloadSchema = cronArtifactPayloadSchema.omit({ artifact: true }).extend({
+  index: external_exports.number().int().min(0).max(CRON_IMAGE_MAX_COUNT - 1),
+  image: cronImageReferenceSchema
+});
+var registeredImages = external_exports.array(cronImageReferenceSchema).min(1).max(CRON_IMAGE_MAX_COUNT).refine((items) => new Set(items.map((item) => item.name)).size === items.length);
+function parseCronImageReferences(value) {
+  return value === void 0 ? void 0 : registeredImages.parse(value);
+}
 var registeredArtifacts = external_exports.array(managedArtifactReferenceSchema).min(1).max(MANAGED_DELIVERY_MAX_FILES).refine((entries) => new Set(entries.map((entry) => entry.relativePath)).size === entries.length);
 function parseCronArtifacts(value) {
   return value === void 0 ? void 0 : registeredArtifacts.parse(value);
@@ -62067,7 +62178,8 @@ function parseCronRunState(value, version) {
     throw new Error("Cron Run commit status and diagnostics status are inconsistent.");
   }
   const artifacts = parseCronArtifacts(rawCommit.artifacts);
-  if (artifacts && runStatus !== "success") throw new Error("Failed Cron Run cannot publish artifacts.");
+  const images = parseCronImageReferences(rawCommit.images);
+  if ((artifacts || images) && runStatus !== "success") throw new Error("Failed Cron Run cannot publish attachments.");
   return {
     schemaVersion: 1,
     phase,
@@ -62078,7 +62190,8 @@ function parseCronRunState(value, version) {
       reportType,
       failureReason,
       diagnostics,
-      ...artifacts ? { artifacts } : {}
+      ...artifacts ? { artifacts } : {},
+      ...images ? { images } : {}
     }
   };
 }
@@ -62194,7 +62307,8 @@ function literal2(value, values, label) {
 }
 
 // src/cron/delivery.ts
-import path34 from "node:path";
+import path35 from "node:path";
+import { createHash as createHash23 } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
 
 // src/scheduler-policy.ts
@@ -62537,7 +62651,7 @@ function createCronDelivery(options) {
         errorCode: "cron_delivery_interrupted_unknown",
         errorSummary: "Delivery was interrupted after sending may have started; it was not replayed."
       };
-      if (claim.kind === "cron_artifact") return result;
+      if (claim.kind === "cron_artifact" || claim.kind === "cron_image") return result;
       try {
         const route = parseCronDeliveryRoute(claim.route);
         const payload = parseCronTerminalPayload(claim.payload);
@@ -62556,6 +62670,7 @@ function createCronDelivery(options) {
     async deliver(claim, context) {
       const now = (options.now ?? (() => /* @__PURE__ */ new Date()))().toISOString();
       if (claim.kind === "cron_artifact") return deliverCronArtifact(options, claim, now, context);
+      if (claim.kind === "cron_image") return deliverCronImage(options, claim, now, context);
       let route;
       let payload;
       try {
@@ -62619,6 +62734,100 @@ function createCronDelivery(options) {
     }
   };
 }
+async function deliverCronImage(options, claim, now, context) {
+  if (claim.recoveredFromExpiredLease) return {
+    status: "unknown",
+    errorCode: "cron_delivery_interrupted_unknown",
+    errorSummary: "An interrupted image send was not replayed."
+  };
+  const { images } = options;
+  let route;
+  let reportId;
+  let content;
+  try {
+    route = parseCronDeliveryRoute(claim.route);
+    const payload = cronImagePayloadSchema.parse(claim.payload);
+    if (!images || claim.workloadKind !== "cron_prompt" || claim.eventKey !== `cron_image:${payload.index}` || claim.idempotencyKey !== `cron:${claim.runId}:image:${payload.index}` || route.jobId !== payload.jobId || route.createdAt !== payload.jobCreatedAt || route.revision !== payload.jobRevision) {
+      throw new Error("Mismatched Cron image identity.");
+    }
+    const run = await images.repository.get(claim.runId);
+    if (!run || run.workloadKind !== "cron_prompt" || run.status !== "completed" || !isDeepStrictEqual6(run.route, claim.route)) {
+      throw new Error("Cron image Run is unavailable.");
+    }
+    const { job } = parseCronRunInput(run.input, run.inputVersion, "prompt");
+    const { commit } = parseCronRunState(run.state, run.stateVersion);
+    if (job.id !== payload.jobId || job.createdAt !== payload.jobCreatedAt || job.revision !== payload.jobRevision || commit?.kind !== "prompt" || commit.runStatus !== "success" || !isDeepStrictEqual6(commit.images?.[payload.index], payload.image)) {
+      throw new Error("Cron image does not match its committed reference.");
+    }
+    const report = await images.repository.getDeliverySnapshot?.(claim.runId, "cron_terminal");
+    if (!report || !isDeepStrictEqual6(report.route, claim.route)) throw new Error("Missing original report.");
+    if (report.status === "pending" || report.status === "sending") return {
+      status: "retry",
+      errorCode: "cron_image_report_pending",
+      errorSummary: "Waiting for the original Cron report receipt.",
+      retryAt: new Date(Date.parse(now) + 1e3).toISOString(),
+      resetAttemptCount: true
+    };
+    if (report.status !== "sent" || !report.messageId || !isFeishuOpenMessageId(report.messageId)) return {
+      status: "failed",
+      errorCode: "cron_image_report_unconfirmed",
+      errorSummary: "The original report was not confirmed sent."
+    };
+    reportId = report.messageId;
+    const bytes = await images.repository.readDeliveryAttachment?.(claim, now);
+    if (!bytes) throw new Error("Missing committed Cron image.");
+    content = Buffer.from(bytes);
+    if (!hasCronImageSignature(payload.image.name, content) || createHash23("sha256").update(content).digest("hex") !== payload.image.sha256) {
+      throw new Error("Cron image checksum mismatch.");
+    }
+  } catch {
+    return {
+      status: "failed",
+      errorCode: "cron_image_reference_invalid",
+      errorSummary: "The committed Cron image or report reference is unavailable or no longer matches."
+    };
+  }
+  let key;
+  try {
+    const response = await images.uploadImage(content);
+    if (!response?.trim()) throw new Error("Lark returned no image key.");
+    key = response;
+  } catch (error) {
+    if (claim.attemptCount < 3 && (isRetryableFeishuError(error) || isFeishuTimeoutError(error) || isAmbiguousSocketError(error))) {
+      return {
+        status: "retry",
+        errorCode: "cron_image_upload_retry",
+        errorSummary: "Image upload failed before any message was sent.",
+        retryAt: new Date(Date.parse(now) + retryDelayMs2(claim.attemptCount)).toISOString()
+      };
+    }
+    return { status: "failed", errorCode: "cron_image_upload_failed", errorSummary: "Feishu did not confirm the image upload." };
+  }
+  try {
+    if (context && !await context.markExternalSendStarted()) return { status: "superseded" };
+    const response = await options.sendReply({
+      chat_id: route.targetChatId,
+      reply_to: reportId,
+      thread_id: reportId,
+      text: "",
+      routing: "standalone",
+      rawMessage: { msgType: "image", content: JSON.stringify({ image_key: key }) },
+      idempotencyKey: claim.idempotencyKey,
+      retry: { attempts: 1, retryTimeout: false }
+    });
+    const result = classifyReplyResult(response);
+    if (result.status !== "sent") return result;
+    if (!isFeishuOpenMessageId(result.messageId)) return {
+      status: "unknown",
+      errorCode: "cron_delivery_confirmation_missing",
+      errorSummary: "No valid Feishu image message ID was returned."
+    };
+    await recordMessageOriginsSafely(options.originRecorder, response, claim, route, now);
+    return result;
+  } catch (error) {
+    return classifyDeliveryError2(error, claim, now);
+  }
+}
 async function deliverCronArtifact(options, claim, now, context) {
   if (claim.recoveredFromExpiredLease) return {
     status: "unknown",
@@ -62661,7 +62870,7 @@ async function deliverCronArtifact(options, claim, now, context) {
   }
   try {
     if (context && !await context.markExternalSendStarted()) return { status: "superseded" };
-    const key = await artifacts.uploadFile(content, path34.posix.basename(payload.artifact.relativePath));
+    const key = await artifacts.uploadFile(content, path35.posix.basename(payload.artifact.relativePath));
     if (!key) throw new Error("Lark returned no attachment key.");
     const response = await options.sendReply({
       chat_id: route.targetChatId,
@@ -63272,7 +63481,7 @@ function cronConcurrencyKey(job) {
   return `cron-job:${cronJobIdentity(job)}`;
 }
 function cronRunId(idempotencyKey) {
-  return `cron_${createHash23("sha256").update(idempotencyKey).digest("hex").slice(0, 32)}`;
+  return `cron_${createHash24("sha256").update(idempotencyKey).digest("hex").slice(0, 32)}`;
 }
 function admitted(run, created, scheduledOccurrence) {
   return {
@@ -63420,7 +63629,8 @@ var CronPromptWorkload = class {
       reportType,
       failureReason: normalized.failureReason,
       diagnostics: normalized.diagnostics,
-      ...normalized.artifacts ? { artifacts: normalized.artifacts } : {}
+      ...normalized.artifacts ? { artifacts: normalized.artifacts } : {},
+      ...normalized.images ? { images: normalized.images.map((image) => image.reference) } : {}
     };
     const failed = normalized.runStatus === "failed";
     return {
@@ -63455,6 +63665,22 @@ var CronPromptWorkload = class {
             index,
             artifact
           }
+        })),
+        ...(normalized.images ?? []).map((image, index) => ({
+          kind: "cron_image",
+          eventKey: `cron_image:${index}`,
+          attemptId: claim.attempt.attemptId,
+          idempotencyKey: `cron:${claim.run.runId}:image:${index}`,
+          route: claim.run.route,
+          payload: {
+            schemaVersion: 1,
+            jobId: claim.run.input.job.id,
+            jobCreatedAt: claim.run.input.job.createdAt,
+            jobRevision: claim.run.input.job.revision,
+            index,
+            image: image.reference
+          },
+          attachment: image.content
         }))
       ]
     };
@@ -63603,6 +63829,16 @@ function interruptedPromptTransition(claim, input) {
   };
 }
 function normalizeExecution(input, runId, execution) {
+  if (execution.images !== void 0) {
+    try {
+      if (execution.runStatus !== "success" || execution.images.some(({ reference, content }) => !hasCronImageSignature(reference.name, content))) {
+        throw new Error("Invalid image admission.");
+      }
+      parseCronImageReferences(execution.images.map((image) => image.reference));
+    } catch {
+      return failedExecution(promptJob(input), runId, new Error("Cron image registration was invalid."));
+    }
+  }
   if (execution.artifacts !== void 0) {
     try {
       if (!input.managedWorkspace || execution.runStatus !== "success") throw new Error("Invalid artifact admission.");
@@ -63897,6 +64133,8 @@ function createCronPromptExecutor(options) {
       };
       let report = "";
       const artifacts = [];
+      const images = [];
+      let rejectedImages = 0;
       let lifecycleGuardReason = null;
       let actionFailureReason = null;
       diagnostics.startStage("codex_exec");
@@ -63910,6 +64148,9 @@ function createCronPromptExecutor(options) {
         ...managedWorkspace ? { onManagedArtifact: (reference) => {
           artifacts.push(reference);
         } } : {},
+        onCronImage: (image) => {
+          images.push(image);
+        },
         sessionStore: options.sessionStore,
         sessionHealth: options.sessionHealth,
         actionDispatcher: options.actionDispatcher,
@@ -63919,7 +64160,7 @@ function createCronPromptExecutor(options) {
         abortSignal: signal,
         actionPolicy: {
           blockedActionTypes: CRON_PROMPT_BLOCKED_ACTION_TYPES,
-          reason: "Cron generation cannot mutate Feishu messages or create, rerun, update, or schedule background work. Return the report in final stdout for durable delivery."
+          reason: "Cron generation cannot mutate Feishu messages or create, rerun, update, or schedule background work. Return the text report in final stdout for durable delivery."
         },
         runCodexExec: options.runCodexExec,
         useCodexSessions: options.useCodexSessions,
@@ -63935,7 +64176,8 @@ function createCronPromptExecutor(options) {
           lifecycleGuardReason = reason;
         },
         onActionResults: (results) => {
-          const failure = results.find((result) => !result.ok);
+          rejectedImages = results.filter((result) => !result.ok && result.action === "register_cron_image").length;
+          const failure = results.find((result) => !result.ok && result.action !== "register_cron_image");
           if (failure) actionFailureReason = failure.message;
         }
       });
@@ -63952,11 +64194,16 @@ function createCronPromptExecutor(options) {
       }
       diagnostics.completeStage("codex_exec");
       return {
-        report,
+        report: [
+          report,
+          ...rejectedImages ? [`Image registration failed for ${rejectedImages} request(s). No delivery was queued for those requests.`] : [],
+          ...images.length ? [`Images queued: ${images.length}. Delivery is not yet confirmed.`] : []
+        ].join("\n\n"),
         runStatus: "success",
         failureReason: null,
         diagnostics: diagnostics.finish("success"),
-        ...artifacts.length ? { artifacts } : {}
+        ...artifacts.length ? { artifacts } : {},
+        ...images.length ? { images } : {}
       };
     } catch (error) {
       if (signal.aborted) throw error;
@@ -64256,13 +64503,13 @@ function toast(ok, content) {
 
 // src/workspace-cleanup-startup.ts
 import { constants as constants3, lstatSync as lstatSync2, readFileSync } from "node:fs";
-import fs28 from "node:fs/promises";
-import path37 from "node:path";
+import fs29 from "node:fs/promises";
+import path38 from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/durable-run/workspace-cleanup-claims.ts
 import { randomBytes as randomBytes10 } from "node:crypto";
-import path35 from "node:path";
+import path36 from "node:path";
 var timestamp = external_exports.iso.datetime();
 var digest = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var claimState = external_exports.enum(["reserved", "isolated", "purging", "removed", "held"]);
@@ -64443,7 +64690,7 @@ var SqliteWorkspaceCleanupClaims = class {
     const { allocation } = record3;
     const fold = (directory) => process.platform === "darwin" ? directory.normalize("NFD").toLowerCase() : directory;
     const scratch = fold(allocation.scratch.directory);
-    if (!sameWorkspaceProject(roots.scratch, allocation.roots.scratch) || !sameWorkspaceProject(roots.artifacts, allocation.roots.artifacts) || path35.dirname(allocation.scratch.directory) !== roots.scratch.directory || allocation.scratch.device !== roots.scratch.device || current.paths.paths.map(fold).some((saved) => workspacePathContains(saved, scratch) || workspacePathContains(scratch, saved))) return;
+    if (!sameWorkspaceProject(roots.scratch, allocation.roots.scratch) || !sameWorkspaceProject(roots.artifacts, allocation.roots.artifacts) || path36.dirname(allocation.scratch.directory) !== roots.scratch.directory || allocation.scratch.device !== roots.scratch.device || current.paths.paths.map(fold).some((saved) => workspacePathContains(saved, scratch) || workspacePathContains(scratch, saved))) return;
     if (claim && (!reference.cleanupClaimed || !sameWorkspaceProject(allocation.scratch, claim.scratch) || baseline !== claim.baseline || record3.lastUsedAt !== claim.lastUsedAt)) return;
     return { record: record3, reference, baseline };
   }
@@ -64480,15 +64727,15 @@ var SqliteWorkspaceCleanupClaims = class {
 // src/workspace-cleanup-files.ts
 import { spawn as spawn5, spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
-import fs27 from "node:fs/promises";
-import path36 from "node:path";
+import fs28 from "node:fs/promises";
+import path37 from "node:path";
 var applePythonRoot = "/Library/Developer/CommandLineTools";
 var maxInput = 4 * 1024 * 1024;
 function workspaceCleanupQuarantinePath(root, claim) {
   if (claim.owner.kind === "foreground" || !/^[0-9a-f]{32}$/.test(claim.nonce) || claim.scratch.directory !== managedRunDirectoryPath(root, claim.owner) || claim.scratch.device !== root.device) {
     throw new Error("Invalid workspace cleanup identity.");
   }
-  return path36.join(root.directory, `.lark-cleanup-${claim.nonce}`);
+  return path37.join(root.directory, `.lark-cleanup-${claim.nonce}`);
 }
 async function createWorkspaceCleanupFiles(root, database) {
   try {
@@ -64532,7 +64779,7 @@ async function createWorkspaceCleanupFiles(root, database) {
         sidecars,
         parentPid: process.pid,
         scratch: claim.scratch,
-        quarantine: path36.basename(quarantine),
+        quarantine: path37.basename(quarantine),
         entries: tree?.entries ?? [],
         expected,
         backing,
@@ -64566,8 +64813,8 @@ async function createWorkspaceCleanupFiles(root, database) {
           return original === "absent" && isolated === "absent" ? "missing" : "ambiguous";
           async function inspect2(directory) {
             try {
-              const info = await fs27.lstat(directory, { bigint: true });
-              if (!info.isDirectory() || String(info.ino) !== claim.scratch.inode || String(info.dev) !== claim.scratch.device || !process.geteuid || info.uid !== BigInt(process.geteuid()) || (info.mode & 0o7022n) !== 0n || await fs27.realpath(directory) !== directory) return "other";
+              const info = await fs28.lstat(directory, { bigint: true });
+              if (!info.isDirectory() || String(info.ino) !== claim.scratch.inode || String(info.dev) !== claim.scratch.device || !process.geteuid || info.uid !== BigInt(process.geteuid()) || (info.mode & 0o7022n) !== 0n || await fs28.realpath(directory) !== directory) return "other";
               return "match";
             } catch (error) {
               if (error.code === "ENOENT") return "absent";
@@ -64644,13 +64891,13 @@ async function resolveCleanupInterpreter() {
   const linux = process.platform === "linux";
   if (!linux && process.platform !== "darwin") return;
   const prefix = linux ? "/usr/bin" : applePythonRoot;
-  const executable = await fs27.realpath(linux ? "/usr/bin/python3" : path36.join(applePythonRoot, "usr/bin/python3"));
+  const executable = await fs28.realpath(linux ? "/usr/bin/python3" : path37.join(applePythonRoot, "usr/bin/python3"));
   if (!workspacePathContains(prefix, executable)) return;
-  const info = await fs27.lstat(executable);
+  const info = await fs28.lstat(executable);
   if (!info.isFile() || info.uid !== 0 || (info.mode & 3602) !== 0 || !(info.mode & 73)) return;
   const checked = [executable];
-  for (let parent = path36.dirname(executable); ; parent = path36.dirname(parent)) {
-    const dir = await fs27.lstat(parent);
+  for (let parent = path37.dirname(executable); ; parent = path37.dirname(parent)) {
+    const dir = await fs28.lstat(parent);
     if (!dir.isDirectory() || dir.uid !== 0 || (dir.mode & 18) !== 0) return;
     checked.push(parent);
     if (parent === "/") break;
@@ -65011,23 +65258,23 @@ async function runStartupWorkspaceCleanup(request) {
     if (!configured?.policy.enabled) return outcome("disabled", "not_enabled");
     const { policy, stamp: stamp2 } = configured;
     const { configPath, databasePath, lock, minimumAgeDays } = request;
-    const stateRoot = path37.dirname(databasePath);
+    const stateRoot = path38.dirname(databasePath);
     if (!isLarkInstanceLockHeld(lock, stateRoot) || !lockMatches(lock)) return outcome("skipped", "lock_unverified");
     if (!Number.isSafeInteger(minimumAgeDays) || minimumAgeDays < 1 || minimumAgeDays > 3650) {
       return outcome("skipped", "retention_unverified");
     }
     const ledger = await pinLedger(databasePath);
     if (!ledger) return outcome("skipped", "ledger_unavailable");
-    const configureRoot = path37.dirname(configPath);
-    if (path37.dirname(request.policyPath) !== configureRoot) return outcome("skipped", "policy_unverified");
+    const configureRoot = path38.dirname(configPath);
+    if (path38.dirname(request.policyPath) !== configureRoot) return outcome("skipped", "policy_unverified");
     const policyFiles = [
       configPath,
       ...request.sourceRegistryPath ? [request.sourceRegistryPath] : [],
-      path37.join(configureRoot, "workspace-git-sources.json"),
-      path37.join(configureRoot, "workspace-dependencies.json")
+      path38.join(configureRoot, "workspace-git-sources.json"),
+      path38.join(configureRoot, "workspace-dependencies.json")
     ];
     const stamps = policyFiles.map((file) => fileStamp(file, true));
-    const guardPaths = [stateRoot, configureRoot, path37.dirname(request.policyPath), ...request.protectedDirectories];
+    const guardPaths = [stateRoot, configureRoot, path38.dirname(request.policyPath), ...request.protectedDirectories];
     const confirmPolicy = () => {
       try {
         return !signal.aborted && isLarkInstanceLockHeld(lock, stateRoot) && lockMatches(lock) && fileStamp(request.policyPath, true) === stamp2 && policyFiles.every((file, index) => fileStamp(file, true) === stamps[index]) && sameFile(databasePath, ledger);
@@ -65138,10 +65385,10 @@ async function runStartupWorkspaceCleanup(request) {
   }
 }
 async function readPolicy(filename) {
-  const parent = path37.dirname(filename);
+  const parent = path38.dirname(filename);
   let file;
   try {
-    file = await fs28.open(filename, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
+    file = await fs29.open(filename, constants3.O_RDONLY | constants3.O_NOFOLLOW | constants3.O_NONBLOCK);
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw error;
@@ -65166,8 +65413,8 @@ async function readPolicy(filename) {
 }
 async function pinLedger(filename) {
   try {
-    if (!path37.isAbsolute(filename) || path37.normalize(filename) !== filename) return;
-    const parentPath = path37.dirname(filename);
+    if (!path38.isAbsolute(filename) || path38.normalize(filename) !== filename) return;
+    const parentPath = path38.dirname(filename);
     const parent = await pinWorkspacePath(parentPath, ".");
     if (parent.directory !== parentPath) return;
     await assertProtectedWorkspacePath(parent, true);
@@ -65175,7 +65422,7 @@ async function pinLedger(filename) {
     const existing = [];
     let ledger;
     for (const [index, file] of files.entries()) {
-      const info = await fs28.lstat(file, { bigint: true }).catch((error) => {
+      const info = await fs29.lstat(file, { bigint: true }).catch((error) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (!info && index > 0) continue;
@@ -65245,8 +65492,8 @@ async function main() {
         appConfig.inboxDir,
         appConfig.jobsDir,
         appConfig.codexExecSessionsDir,
-        path38.join(channelHome, ".env"),
-        path38.join(channelHome, "runtime")
+        path39.join(channelHome, ".env"),
+        path39.join(channelHome, "runtime")
       ],
       minimumAgeDays: appConfig.continuationRetentionDays,
       dryRun: false,
@@ -65390,6 +65637,10 @@ async function main() {
         repository: continuationRuntime.durableRepository,
         authorizedRoot: () => appConfig.codexExecCwd,
         uploadFile: (data, name) => channel.getLarkTransport().uploadFile(data, name)
+      },
+      images: {
+        repository: continuationRuntime.durableRepository,
+        uploadImage: (data) => channel.getLarkTransport().uploadImage(data)
       }
     });
     const promptExecutor = createCronPromptExecutor({

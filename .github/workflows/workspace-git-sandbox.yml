@@ -10,6 +10,7 @@ on:
       - 'scripts/workspace-dependency-install-fixture.ts'
       - 'scripts/workspace-dependency-*-smoke.ts'
       - 'scripts/workspace-cleanup-*-smoke.ts'
+      - 'scripts/cron-image-smoke.ts'
       - 'scripts/fixtures/codex-loopback-exec.ts'
       - 'scripts/fixtures/managed-git-entrypoints.ts'
       - 'scripts/fixtures/managed-dependency-entrypoints.ts'
@@ -24,6 +25,7 @@ on:
       - 'scripts/workspace-dependency-install-fixture.ts'
       - 'scripts/workspace-dependency-*-smoke.ts'
       - 'scripts/workspace-cleanup-*-smoke.ts'
+      - 'scripts/cron-image-smoke.ts'
       - 'scripts/fixtures/codex-loopback-exec.ts'
       - 'scripts/fixtures/managed-git-entrypoints.ts'
       - 'scripts/fixtures/managed-dependency-entrypoints.ts'
@@ -63,6 +65,7 @@ jobs:
       - run: node --import tsx scripts/workspace-dependency-cache-smoke.ts
       - run: node --import tsx scripts/workspace-dependency-archive-smoke.ts
       - run: node --import tsx scripts/workspace-dependency-publication-smoke.ts
+      - run: node --import tsx scripts/cron-image-smoke.ts
       - name: Run production launcher with an offline model fixture
         shell: bash
         env:

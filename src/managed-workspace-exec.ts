@@ -74,7 +74,7 @@ export async function withManagedWorkspace(request: CodexExecRequest, allocation
     prompt: `${request.prompt}\n\n[Managed run storage]\n${[
       `Scratch directory: ${JSON.stringify(scratch)}`,
       `Formal artifact directory: ${JSON.stringify(artifacts)}`,
-      'Use scratch for temporary files. Keep files intended for delivery in the formal artifact directory.',
+      'Use scratch for temporary files. Write deliverables for register_artifact in the formal artifact directory.',
       'These paths do not extend the source workspace authorization or override the current sandbox mode.',
     ].join('\n')}`,
     extraEnv: {

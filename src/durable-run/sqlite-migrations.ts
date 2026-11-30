@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { serializeDurableRunJson } from '../domain/durable-run.js';
+import { DURABLE_RUN_ATTACHMENT_MAX_BYTES, serializeDurableRunJson } from '../domain/durable-run.js';
 
 type SqlRow = Record<string, null | number | bigint | string | Uint8Array>;
 
-export const DURABLE_RUN_SCHEMA_VERSION = 11;
+export const DURABLE_RUN_SCHEMA_VERSION = 12;
 export const ASYNC_TASK_INPUT_VERSION = 1;
 export const ASYNC_TASK_STATE_VERSION = 1;
 
@@ -19,7 +19,7 @@ const LEGACY_CONTINUATION_COMPATIBILITY_TRIGGERS = CONTINUATION_COMPATIBILITY_VI
   (view) => ['insert', 'update', 'delete'].map((operation) => `${view}_${operation}`),
 );
 
-export function migrateSqliteToDurableV11(database: DatabaseSync): void {
+export function migrateSqliteToDurableSchema(database: DatabaseSync): void {
   const version = scalarNumber(database, 'PRAGMA user_version');
   if (version > DURABLE_RUN_SCHEMA_VERSION && version !== 70) {
     throw new Error(
@@ -32,8 +32,12 @@ export function migrateSqliteToDurableV11(database: DatabaseSync): void {
     assertDurableSchema(database);
     return;
   }
-  if (version !== 0 && version !== 70 && (version < 1 || version > 10)) {
+  if (version !== 0 && version !== 70 && (version < 1 || version > 11)) {
     throw new Error(`Unsupported continuation database schema version ${version}.`);
+  }
+  if (version === 11) {
+    hardenDurableRunConcurrency(database);
+    hardenDurableAttemptOwnership(database);
   }
 
   immediateTransaction(database, () => {
@@ -41,17 +45,30 @@ export function migrateSqliteToDurableV11(database: DatabaseSync): void {
     if (currentVersion === DURABLE_RUN_SCHEMA_VERSION) return;
     if (currentVersion === 0) {
       createDurableSchema(database);
-      database.exec(`PRAGMA user_version = ${DURABLE_RUN_SCHEMA_VERSION};`);
-      return;
-    }
-    if (currentVersion === 10) {
+    } else if (currentVersion === 10) {
       createCronMessageOriginSchema(database);
-    } else {
+    } else if (currentVersion !== 11) {
       migrateContinuationRows(database, currentVersion);
     }
+    createDurableOutboxAttachmentSchema(database);
     database.exec(`PRAGMA user_version = ${DURABLE_RUN_SCHEMA_VERSION};`);
   });
   assertDurableSchema(database);
+}
+
+function createDurableOutboxAttachmentSchema(database: DatabaseSync): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS durable_outbox_attachments (
+      outbox_id TEXT PRIMARY KEY REFERENCES durable_outbox(outbox_id) ON DELETE CASCADE,
+      bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND ${DURABLE_RUN_ATTACHMENT_MAX_BYTES})
+    ) STRICT;
+    CREATE TRIGGER IF NOT EXISTS durable_outbox_discard_terminal_attachment
+    AFTER UPDATE OF status ON durable_outbox
+    WHEN NEW.status IN ('sent', 'unknown', 'failed', 'superseded')
+    BEGIN
+      DELETE FROM durable_outbox_attachments WHERE outbox_id = NEW.outbox_id;
+    END;
+  `);
 }
 
 export function installContinuationCompatibilitySchema(database: DatabaseSync): void {
@@ -1432,6 +1449,7 @@ function assertDurableSchema(database: DatabaseSync): void {
     'durable_operation_receipts',
     'durable_interrupts',
     'cron_message_origins',
+    'durable_outbox_attachments',
   ]) {
     if (!tableExists(database, table)) {
       throw new Error(`Durable Run schema is missing ${table}.`);
