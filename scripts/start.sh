@@ -32,6 +32,37 @@ timestamp_stderr() {
 
 require_supported_node
 
+# Resolve the checkout independently of the caller's working directory.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd -- "${SCRIPT_DIR}/.."
+
+foreground=false
+if [ "${1:-}" = "--foreground" ]; then
+  foreground=true
+  shift
+fi
+# Validation should finish synchronously and preserve its exit status.
+for arg in "$@"; do
+  if [ "$arg" = "--dry-run" ]; then
+    foreground=true
+  fi
+done
+
+if [ "$foreground" = false ]; then
+  if ! command -v tmux >/dev/null 2>&1; then
+    log "tmux is required for background startup. Install tmux or use: bash scripts/start.sh --foreground"
+    exit 1
+  fi
+  if tmux has-session -t '=lark' 2>/dev/null; then
+    log "tmux session 'lark' already exists. View it with: tmux attach -t lark"
+    exit 0
+  fi
+  # Multiple command arguments avoid shell interpolation of paths and options.
+  tmux new-session -d -s lark -c "$PWD" bash "${SCRIPT_DIR}/start.sh" --foreground "$@" >&2
+  log "Created background tmux session 'lark'. Check startup output with: tmux attach -t lark"
+  exit 0
+fi
+
 # Load env
 ENV_FILE="${HOME}/.codex/channels/lark/.env"
 if [ -f "$ENV_FILE" ]; then

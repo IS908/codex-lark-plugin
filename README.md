@@ -1,7 +1,7 @@
 # Codex Lark Plugin
 
 [![docs](https://img.shields.io/badge/docs-中文-blue)](README_CN.md)
-[![version](https://img.shields.io/badge/version-2.22.0-informational)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.23.0-informational)](CHANGELOG.md)
 [![node](https://img.shields.io/badge/node-%3E%3D24.15.0-339933?logo=node.js&logoColor=white)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
@@ -1160,13 +1160,16 @@ Install the [official Lark CLI](https://github.com/larksuite/cli) for Feishu API
 
 ## Background Daemon
 
-Run the plugin as a persistent background process using tmux:
+`start.sh` defaults to a persistent tmux background session (requires tmux). If the `lark` session already exists, it does not create another one. Session creation does not confirm a successful service connection; inspect the startup output:
 
 ```bash
-tmux new-session -d -s codex-lark 'bash scripts/start.sh'
+bash scripts/start.sh
+
+# Foreground debugging without tmux; --dry-run also always runs in the foreground
+bash scripts/start.sh --foreground
 ```
 
-Reattach with `tmux attach -t codex-lark`. View logs with `tmux capture-pane -t codex-lark -p`.
+Reattach with `tmux attach -t lark`. View logs with `tmux capture-pane -t lark -p`. Detach with Ctrl+B, then D.
 
 Stop the active plugin instance safely without deleting lock files by hand:
 
