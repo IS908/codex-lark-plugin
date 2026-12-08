@@ -2,7 +2,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { Parser } from 'tar';
+import { Header, Parser } from 'tar';
 import { fromRandomAccessReaderPromise, RandomAccessReader } from 'yauzl';
 
 const defaultLimits = { bytes: 2 * 1024 ** 3, entries: 150_000 };
@@ -69,20 +69,19 @@ export function createWorkspaceDependencyExpansionBudget(limits: WorkspaceDepend
 type RecordEntry = (name: string, length: number, directory: boolean) => void;
 
 async function inspectTar(file: FileHandle, size: number, record: RecordEntry, count: (bytes: number) => void) {
-  let error: unknown;
   let ended = false;
-  const parser = new Parser({ strict: true, brotli: false, zstd: false, maxMetaEntrySize: 16 * 1024,
-    onReadEntry(entry) {
-      const directory = entry.type === 'Directory';
-      if (entry.type !== 'File' && entry.type !== 'OldFile' && !directory) invalid();
-      record(entry.path, entry.size, directory);
-      entry.resume();
-    },
-  });
-  parser.on('error', (err) => { error = err; });
-  parser.on('ignoredEntry', invalid);
-  parser.on('meta', validateTarMetadata);
-  parser.on('end', () => { ended = true; });
+  const parser = new Parser({ strict: true, maxMetaEntrySize: 16 * 1024 });
+  const metadata = createTarMetadataValidator();
+  const drain = () => {
+    for (let event; (event = parser.next());) {
+      if (event.type === 'entry') {
+        const { entry } = event;
+        const directory = entry.type === 'Directory';
+        if (entry.ignore || (entry.type !== 'File' && entry.type !== 'OldFile' && !directory)) invalid();
+        record(entry.path, entry.size, directory);
+      } else if (event.type === 'end') ended = true;
+    }
+  };
   let first = true;
   await pipeline(Readable.from(readRange(file, 0, size)), createGunzip(), async (chunks) => {
     for await (const data of chunks) {
@@ -93,13 +92,65 @@ async function inspectTar(file: FileHandle, size: number, record: RecordEntry, c
         if (chunk[0] < 0x20 || chunk[0] > 0x7e) invalid();
         first = false;
       }
-      parser.write(chunk);
-      if (error) throw error;
+      metadata(chunk);
+      parser.push(chunk);
+      drain();
     }
     parser.end();
-    if (error) throw error;
+    drain();
     if (!ended) invalid();
   });
+}
+
+// tar 8 no longer emits raw metadata events. Inspect physical header framing
+// before giving bytes to Parser so our PAX allowlist still rejects size/type
+// overrides and unknown extensions, rather than accepting fields it discards.
+function createTarMetadataValidator() {
+  let header = Buffer.alloc(0);
+  let remaining = 0;
+  let meta: Buffer | undefined;
+  let metaOffset = 0;
+  let ended = false;
+  return (chunk: Buffer) => {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (ended) {
+        if (chunk.subarray(offset).some((byte) => byte !== 0)) invalid();
+        return;
+      }
+      if (remaining) {
+        const take = Math.min(remaining, chunk.length - offset);
+        if (meta) {
+          const copy = Math.min(take, meta.length - metaOffset);
+          chunk.copy(meta, metaOffset, offset, offset + copy);
+          metaOffset += copy;
+        }
+        offset += take;
+        remaining -= take;
+        if (!remaining && meta) {
+          validateTarMetadata(utf8.decode(meta));
+          meta = undefined;
+        }
+        continue;
+      }
+      const take = Math.min(512 - header.length, chunk.length - offset);
+      header = Buffer.concat([header, chunk.subarray(offset, offset + take)]);
+      offset += take;
+      if (header.length < 512) continue;
+      const entry = new Header(header);
+      header = Buffer.alloc(0);
+      if (entry.nullBlock) { ended = true; continue; }
+      if (!entry.cksumValid || !Number.isSafeInteger(entry.size) || entry.size! < 0) invalid();
+      const isMeta = ['ExtendedHeader', 'GlobalExtendedHeader', 'OldExtendedHeader'].includes(entry.type);
+      if (isMeta) {
+        if (!entry.size || entry.size > 16 * 1024) invalid();
+        meta = Buffer.alloc(entry.size);
+        metaOffset = 0;
+      } else if (!['File', 'OldFile', 'Directory'].includes(entry.type)) invalid();
+      remaining = Math.ceil(entry.size! / 512) * 512;
+      if (!Number.isSafeInteger(remaining)) invalid();
+    }
+  };
 }
 
 function validateTarMetadata(meta: string) {

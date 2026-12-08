@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Upgrade notes
 - The source launcher now requires tmux by default. Existing service managers or MCP configurations that invoke `scripts/start.sh` must add `--foreground` to retain foreground stdio behavior. The packaged MCP runtime and `npm start` are unchanged.
 
+### Fixed
+- Update tar, ws, and cross-spawn to resolve release-blocking security advisories. Adapt read-only dependency archive inspection to tar 8 while preserving metadata restrictions and bounded streaming validation.
+
 ## [2.22.0] - 2026-12-01
 
 ### Added
