@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,6 +34,48 @@ try {
   const fakeBin = join(home, 'fake-bin');
   const fakeNode = join(fakeBin, 'node');
   mkdirSync(fakeBin, { recursive: true });
+  const fakeTmux = join(fakeBin, 'tmux');
+  const tmuxArgs = join(home, 'tmux-args');
+  writeFileSync(fakeTmux, [
+    '#!/usr/bin/env bash',
+    'if [ "$1" = has-session ]; then exit "${TEST_SESSION_EXISTS:-1}"; fi',
+    'printf "%s\\n" "$@" > "$TEST_TMUX_ARGS"',
+    'exit "${TEST_TMUX_STATUS:-0}"',
+    '',
+  ].join('\n'));
+  chmodSync(fakeTmux, 0o755);
+  const launcher = join(process.cwd(), 'scripts/start.sh');
+  const launch = (args: string[], extraEnv: Record<string, string> = {}) => spawnSync('bash', [launcher, ...args], {
+    cwd: home,
+    encoding: 'utf-8',
+    env: {
+      ...process.env,
+      HOME: home,
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      TEST_TMUX_ARGS: tmuxArgs,
+      ...extraEnv,
+    },
+  });
+  const background = launch(['argument with spaces', '$(must-not-execute)']);
+  assert.equal(background.status, 0, background.stderr);
+  assert.equal(background.stdout, '');
+  assert.deepEqual(readFileSync(tmuxArgs, 'utf-8').trimEnd().split('\n'), [
+    'new-session', '-d', '-s', 'lark', '-c', process.cwd(),
+    'bash', launcher, '--foreground', 'argument with spaces', '$(must-not-execute)',
+  ]);
+  writeFileSync(tmuxArgs, 'untouched');
+  const duplicate = launch([], { TEST_SESSION_EXISTS: '0' });
+  assert.equal(duplicate.status, 0, duplicate.stderr);
+  assert.match(duplicate.stderr, /already exists/);
+  assert.equal(readFileSync(tmuxArgs, 'utf-8'), 'untouched');
+  const failed = launch([], { TEST_TMUX_STATUS: '7' });
+  assert.equal(failed.status, 7);
+  assert.doesNotMatch(failed.stderr, /Created background/);
+  writeFileSync(tmuxArgs, 'untouched');
+  const foreground = launch(['--foreground', '--dry-run']);
+  assert.equal(foreground.status, 0, foreground.stderr);
+  assert.equal(readFileSync(tmuxArgs, 'utf-8'), 'untouched');
+
   writeFileSync(
     fakeNode,
     '#!/usr/bin/env bash\nif [ "${1:-}" = "--version" ]; then echo v22.20.0; exit 0; fi\nexit 1\n',

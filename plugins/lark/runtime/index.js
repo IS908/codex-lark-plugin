@@ -124,7 +124,7 @@ import {
   workspaceMountLayoutSupported,
   workspacePathContains,
   workspaceProjectBindingSchema
-} from "./chunks/chunk-YWGLI5XG.js";
+} from "./chunks/chunk-37U2JORN.js";
 import {
   applyL1,
   detectCredentialMaterial,

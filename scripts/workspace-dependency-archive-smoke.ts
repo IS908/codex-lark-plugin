@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { Header } from 'tar';
 import { createWorkspaceDependencyExpansionBudget } from '../src/workspace-dependency-archive.js';
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lark-archive-budget-'));
@@ -43,5 +45,41 @@ try {
   await fs.writeFile(malformed, 'not an archive');
   await assert.rejects(inspect(malformed, 'npm'), { code: 'dependency_archive_invalid' });
   await assert.rejects(inspect(malformed, 'pip'), { code: 'dependency_archive_invalid' });
+  const physicalEntry = (type: 'File' | 'ExtendedHeader', name: string, body: Buffer) => {
+    const header = Buffer.alloc(512);
+    new Header({ type, path: name, size: body.length, mode: 0o644 }).encode(header);
+    return Buffer.concat([header, body, Buffer.alloc((512 - body.length % 512) % 512)]);
+  };
+  const paxRecord = (value: string) => {
+    let size = Buffer.byteLength(value) + 3;
+    while (size !== Buffer.byteLength(`${size} ${value}\n`)) size = Buffer.byteLength(`${size} ${value}\n`);
+    return Buffer.from(`${size} ${value}\n`);
+  };
+  const dataEntry = physicalEntry('File', 'package/plain', Buffer.from('ok'));
+  const paxArchive = async (value: string) => {
+    const file = path.join(root, 'pax.tgz');
+    await fs.writeFile(file, gzipSync(Buffer.concat([
+      physicalEntry('ExtendedHeader', 'PaxHeader', paxRecord(value)), dataEntry, Buffer.alloc(1024),
+    ])));
+    return file;
+  };
+  await inspect(await paxArchive('path=package/renamed'), 'npm');
+  for (const value of ['size=2', 'GNU.sparse.size=2', 'unknown=value', 'path=../escape', 'path=package/a\0hidden']) {
+    await assert.rejects(inspect(await paxArchive(value), 'npm'), { code: 'dependency_archive_invalid' });
+  }
+  const trailing = path.join(root, 'trailing.tgz');
+  await fs.writeFile(trailing, gzipSync(Buffer.concat([dataEntry, Buffer.alloc(512), dataEntry])));
+  await assert.rejects(inspect(trailing, 'npm'), { code: 'dependency_archive_invalid' });
+  const truncated = path.join(root, 'truncated.tgz');
+  await fs.writeFile(truncated, gzipSync(dataEntry.subarray(0, 513)));
+  await assert.rejects(inspect(truncated, 'npm'), { code: 'dependency_archive_invalid' });
+  // Exercise body and metadata boundaries spanning decompressor chunks.
+  const spanning = path.join(root, 'spanning.tgz');
+  await fs.writeFile(spanning, gzipSync(Buffer.concat([
+    physicalEntry('File', 'package/first', Buffer.alloc(63 * 1024)),
+    physicalEntry('ExtendedHeader', 'PaxHeader', paxRecord(`uname=${'a'.repeat(4000)}`)),
+    dataEntry, Buffer.alloc(1024),
+  ])));
+  await inspect(spanning, 'npm');
   console.log('workspace dependency archive smoke: PASS');
 } finally { await fs.rm(root, { recursive: true, force: true }); }

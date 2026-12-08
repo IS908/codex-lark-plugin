@@ -1,7 +1,7 @@
 # Codex Lark Plugin
 
 [![docs](https://img.shields.io/badge/docs-English-blue)](README.md)
-[![version](https://img.shields.io/badge/version-2.22.0-informational)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-2.23.0-informational)](CHANGELOG.md)
 [![node](https://img.shields.io/badge/node-%3E%3D24.15.0-339933?logo=node.js&logoColor=white)](package.json)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
@@ -968,11 +968,14 @@ lark-cli 负责：完整的飞书 API（日历、文档、表格、任务、通�
 
 ## 后台守护进程
 
-使用 tmux 在后台持续运行插件：
+`start.sh` 默认使用 tmux 在后台持续运行插件（需先安装 tmux）。已有 `lark` 会话时不会重复创建。创建会话不代表服务已连接成功，请查看启动输出：
 
 ```bash
 # 创建后台会话
-tmux new-session -d -s lark 'bash scripts/start.sh'
+bash scripts/start.sh
+
+# 前台调试（不需要 tmux）；--dry-run 也始终在前台执行
+bash scripts/start.sh --foreground
 
 # 查看日志
 tmux attach -t lark
