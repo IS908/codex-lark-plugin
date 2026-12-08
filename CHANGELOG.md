@@ -13,7 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Use `--foreground` for interactive debugging or stdio supervision. `--dry-run` remains synchronous, and startup resolves the checkout independently of the caller's working directory.
 
 ### Upgrade notes
-- The source launcher now requires tmux by default. Existing service managers or MCP configurations that invoke `scripts/start.sh` must add `--foreground` to retain foreground stdio behavior. The packaged MCP runtime and `npm start` are unchanged.
+- The source launcher now requires tmux by default. Existing service managers or MCP configurations that invoke `scripts/start.sh` must add `--foreground` to retain foreground stdio behavior. Packaged MCP and `npm start` launch commands are unchanged.
+
+### Fixed
+- Update tar, ws, and cross-spawn to resolve release-blocking security advisories. Adapt read-only dependency archive inspection to tar 8 while preserving metadata restrictions and bounded streaming validation.
 
 ## [2.22.0] - 2026-12-01
 

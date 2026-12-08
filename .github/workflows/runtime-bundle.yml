@@ -23,3 +23,22 @@ jobs:
       - run: npm run check:runtime-bundle-sync
       - run: npm run check:release-version
       - run: node --import tsx scripts/plugin-runtime-package-smoke.ts
+
+  regression:
+    name: Full regression suite
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Install native filesystem attribute tools
+        run: sudo apt-get update -qq && sudo apt-get install -y attr
+      - run: npm test
+      - run: npm run smoke:sdk
+        env:
+          LARK_APP_ID: cli_test_app_id
+          LARK_APP_SECRET: test_app_secret

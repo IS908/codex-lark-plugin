@@ -57,12 +57,15 @@ for (const [name, minimumVersion] of [
   ['@modelcontextprotocol/sdk', '1.32.0'],
   ['axios', '1.20.0'],
   ['body-parser', '2.4.0'],
+  ['cross-spawn', '7.1.2'],
   ['fast-uri', '3.1.9'],
   ['follow-redirects', '1.16.2'],
   ['hono', '4.13.16'],
   ['ip-address', '10.7.4'],
   ['proxy-addr', '2.0.8'],
   ['qs', '6.17.0'],
+  ['tar', '8.1.5'],
+  ['ws', '8.23.1'],
   ['zod', '4.6.6'],
 ] as const) {
   const key = `node_modules/${name}`;

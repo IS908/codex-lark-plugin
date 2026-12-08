@@ -5,7 +5,7 @@ import {
   inventoryWorkspaceStorage,
   previewWorkspaceCleanup,
   require_lib
-} from "./chunks/chunk-MWTNJAMI.js";
+} from "./chunks/chunk-37U2JORN.js";
 import {
   __toESM,
   assertSupportedNodeVersion,
