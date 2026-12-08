@@ -39,3 +39,6 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y attr
       - run: npm test
       - run: npm run smoke:sdk
+        env:
+          LARK_APP_ID: cli_test_app_id
+          LARK_APP_SECRET: test_app_secret
