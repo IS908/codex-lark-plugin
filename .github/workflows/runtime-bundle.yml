@@ -23,3 +23,17 @@ jobs:
       - run: npm run check:runtime-bundle-sync
       - run: npm run check:release-version
       - run: node --import tsx scripts/plugin-runtime-package-smoke.ts
+
+  regression:
+    name: Full regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run smoke:sdk
