@@ -1,7 +1,7 @@
 {
   "name": "codex-lark-plugin",
   "version": "2.23.0",
-  "description": "Codex channel plugin for Feishu/Lark — chat with Codex through Feishu with local-file memory and scheduled jobs",
+  "description": "Codex channel plugin for Feishu/Lark \u2014 chat with Codex through Feishu with local-file memory and scheduled jobs",
   "keywords": [
     "codex",
     "mcp",
@@ -65,7 +65,7 @@
     "form-data": "4.0.6",
     "protobufjs": "7.6.5",
     "qs": "6.17.1",
-    "ws": "8.21.0"
+    "ws": "8.23.1"
   },
   "engines": {
     "node": ">=24.15.0"
